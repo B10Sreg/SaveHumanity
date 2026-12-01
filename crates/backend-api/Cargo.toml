@@ -5,11 +5,12 @@ edition.workspace = true
 license.workspace = true
 repository.workspace = true
 authors.workspace = true
-description = "Async Axum REST API backend with PostgreSQL (sqlx) and Redis verdict caching for Shield Anti-Dark-Patterns"
+description = "Async Axum REST API backend with PostgreSQL (sqlx), Redis verdict caching, and Candle ML engine"
 
 [dependencies]
 shared-types = { workspace = true }
 security-checker = { workspace = true }
+ml-engine = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 anyhow = { workspace = true }
@@ -25,8 +26,6 @@ uuid = { workspace = true }
 chrono = { workspace = true }
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
-aho-corasick = { workspace = true }
-regex = { workspace = true }
 
 [dev-dependencies]
 tower = { workspace = true }

@@ -4,6 +4,7 @@ members = [
     "crates/shared-types",
     "crates/extension-wasm",
     "crates/security-checker",
+    "crates/ml-engine",
     "crates/backend-api",
 ]
 
@@ -17,6 +18,7 @@ authors = ["B10Sreg <iam171181@gmail.com>"]
 [workspace.dependencies]
 shared-types = { path = "crates/shared-types" }
 security-checker = { path = "crates/security-checker" }
+ml-engine = { path = "crates/ml-engine" }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 thiserror = "2.0"
@@ -42,6 +44,10 @@ tower = "0.5"
 tower-http = { version = "0.6", features = ["cors", "trace"] }
 sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "tls-rustls", "postgres", "macros", "migrate", "chrono", "uuid"] }
 redis = { version = "0.27", features = ["tokio-comp", "connection-manager"] }
+candle-core = "0.8"
+candle-nn = "0.8"
+candle-transformers = "0.8"
+tokenizers = { version = "0.21", default-features = false, features = ["fancy-regex"] }
 
 [profile.release]
 lto = true
