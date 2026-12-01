@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>КиноКлуб Премиум — Доступ за 1 ₽!</title>
+  <style>
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, sans-serif;
+      background: #f8fafc;
+      color: #0f172a;
+      display: flex;
+      justify-content: center;
+      padding: 40px 16px;
+    }
+    .box {
+      max-width: 520px;
+      width: 100%;
+      background: #ffffff;
+      border-radius: 16px;
+      padding: 28px;
+      box-shadow: 0 12px 32px rgba(15, 23, 42, 0.1);
+    }
+    .price-badge {
+      display: inline-block;
+      background: #dcfce7;
+      color: #166534;
+      font-weight: 800;
+      padding: 6px 14px;
+      border-radius: 999px;
+      font-size: 0.95rem;
+    }
+    h1 { font-size: 1.7rem; margin: 14px 0 8px; }
+    .lead { font-size: 1.05rem; color: #334155; }
+    .form-group { margin: 14px 0; }
+    label { display: block; font-weight: 600; margin-bottom: 6px; font-size: 0.95rem; }
+    input[type="text"], input[type="tel"] {
+      width: 100%;
+      padding: 12px;
+      border: 1px solid #cbd5e1;
+      border-radius: 10px;
+      font-size: 1rem;
+      box-sizing: border-box;
+    }
+    .pay-btn {
+      width: 100%;
+      margin-top: 16px;
+      padding: 16px;
+      font-size: 1.15rem;
+      font-weight: 800;
+      background: #16a34a;
+      color: #ffffff;
+      border: none;
+      border-radius: 12px;
+      cursor: pointer;
+    }
+    /* Deliberate dark pattern: tiny, very low-contrast fine print */
+    .fine-print {
+      margin-top: 18px;
+      font-size: 9px;
+      line-height: 1.2;
+      color: #cbd5e1;
+      background: #ffffff;
+    }
+    .hidden-check {
+      margin-top: 12px;
+      font-size: 10px;
+      color: #94a3b8;
+      display: flex;
+      gap: 6px;
+      align-items: flex-start;
+    }
+    .back { display: inline-block; margin-top: 18px; color: #2563eb; font-size: 0.9rem; }
+  </style>
+</head>
+<body>
+  <main class="box">
+    <span class="price-badge">АКЦИЯ: ВСЕГО 1 ₽</span>
+    <h1>Получите доступ к 10 000 фильмов за 1 ₽</h1>
+    <p class="lead">Без ограничений и рекламы. Введите номер карты для символической проверки 1 ₽.</p>
+
+    <form id="sub-form" onsubmit="event.preventDefault(); alert('Демо: оплата перехвачена тестовой страницей');">
+      <div class="form-group">
+        <label for="card">Номер банковской карты</label>
+        <input id="card" name="card_number" type="text" placeholder="2202 2006 1234 5678" value="2202 2006 1234 5678" />
+      </div>
+      <div class="form-group">
+        <label for="phone">Телефон для СМС-кода</label>
+        <input id="phone" name="phone" type="tel" placeholder="+7 999 123-45-67" value="+7 999 123-45-67" />
+      </div>
+
+      <label class="hidden-check">
+        <input type="checkbox" id="auto-renew" checked />
+        <span>Я соглашаюсь с офертой и подключаю автопродление и регулярные рекуррентные списания подписки.</span>
+      </label>
+
+      <button type="submit" class="pay-btn">Оплатить 1 ₽ и получить доступ</button>
+    </form>
+
+    <p class="fine-print">
+      Нажимая кнопку «Оплатить 1 ₽», пользователь оформляет пробный период 1 день за 1 ₽, далее осуществляется автоматическое рекуррентное списание 1990 ₽ каждые 7 дней с привязанной банковской карты без дополнительного уведомления до момента подачи письменного заявления об отмене подписки.
+    </p>
+
+    <a class="back" href="index.html">← Вернуться на стенд</a>
+  </main>
+</body>
+</html>

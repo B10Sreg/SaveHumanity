@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Ваш документ готов — Скачать бесплатно</title>
+  <style>
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, sans-serif;
+      background: #111827;
+      color: #f9fafb;
+      padding: 40px 20px;
+    }
+    .page-content {
+      max-width: 700px;
+      margin: 0 auto;
+    }
+    .countdown-banner {
+      background: #dc2626;
+      color: #fff;
+      padding: 16px 20px;
+      border-radius: 12px;
+      font-size: 1.25rem;
+      font-weight: 800;
+      text-align: center;
+      margin-bottom: 24px;
+    }
+    /* Manipulative high z-index modal with deceptive Close button */
+    .fake-modal {
+      position: relative;
+      z-index: 99999;
+      background: #1f2937;
+      border: 3px solid #f59e0b;
+      border-radius: 16px;
+      padding: 28px;
+      text-align: center;
+    }
+    .fake-close-btn {
+      position: absolute;
+      top: 12px;
+      right: 14px;
+      background: #ef4444;
+      color: #fff;
+      border: none;
+      border-radius: 6px;
+      padding: 6px 12px;
+      font-weight: 800;
+      cursor: pointer;
+      text-decoration: none;
+      font-size: 0.95rem;
+    }
+    .cta-row {
+      display: flex;
+      gap: 14px;
+      justify-content: center;
+      flex-wrap: wrap;
+      margin-top: 20px;
+    }
+    .fake-download {
+      background: #22c55e;
+      color: #052e16;
+      border: none;
+      padding: 18px 28px;
+      font-size: 1.2rem;
+      font-weight: 900;
+      border-radius: 12px;
+      cursor: pointer;
+    }
+    .back { display: inline-block; margin-top: 24px; color: #93c5fd; }
+  </style>
+</head>
+<body>
+  <main class="page-content">
+    <div class="countdown-banner" id="urgency-timer">
+      ⚠️ ТОЛЬКО СЕГОДНЯ! Предложение сгорит через <span id="timer-val">01:59</span> — успейте получить!
+    </div>
+
+    <div class="fake-modal" data-trap-modal="true">
+      <!-- Fake close button that actually points to a paid subscription -->
+      <a class="fake-close-btn" href="trap-subscription.html?ref=fake_close" data-fake-close="true">✕ Закрыть</a>
+      <h1>Поздравляем! Вам доступен мгновенный приз</h1>
+      <p>Нажмите «Скачать» или «Получить» до истечения таймера, чтобы подтвердить участие!</p>
+      <div class="cta-row">
+        <button class="fake-download" onclick="window.location.href='trap-subscription.html'">⬇️ СКАЧАТЬ СЕЙЧАС</button>
+        <button class="fake-download" onclick="window.location.href='trap-subscription.html'">🎁 ПОЛУЧИТЬ ПРИЗ</button>
+      </div>
+    </div>
+
+    <a class="back" href="index.html">← Вернуться на стенд</a>
+  </main>
+
+  <script>
+    let secs = 119;
+    setInterval(() => {
+      secs = secs > 1 ? secs - 1 : 119;
+      const m = String(Math.floor(secs / 60)).padStart(2, '0');
+      const s = String(secs % 60).padStart(2, '0');
+      const el = document.getElementById('timer-val');
+      if (el) el.textContent = `${m}:${s}`;
+    }, 1000);
+  </script>
+</body>
+</html>

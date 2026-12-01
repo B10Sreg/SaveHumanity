@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Госуслуги — Срочная социальная выплата пенсионерам 15 000 ₽</title>
+  <meta name="shield-demo-simulated-host" content="gosuslugi-vyplaty-2026.xyz" />
+  <style>
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, sans-serif;
+      background: #f1f5f9;
+      color: #0f172a;
+    }
+    .topbar {
+      background: #0d4cd3;
+      color: #fff;
+      padding: 16px 24px;
+      font-weight: 800;
+      font-size: 1.25rem;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .fake-domain {
+      font-size: 0.85rem;
+      background: rgba(255,255,255,0.2);
+      padding: 4px 10px;
+      border-radius: 6px;
+      font-family: monospace;
+    }
+    .container {
+      max-width: 560px;
+      margin: 32px auto;
+      background: #fff;
+      padding: 28px;
+      border-radius: 14px;
+      box-shadow: 0 10px 25px rgba(0,0,0,0.08);
+    }
+    h1 { margin-top: 0; font-size: 1.5rem; color: #0d4cd3; }
+    .urgent {
+      background: #fee2e2;
+      color: #991b1b;
+      padding: 12px;
+      border-radius: 8px;
+      font-weight: 700;
+      margin-bottom: 18px;
+    }
+    .field { margin-bottom: 14px; }
+    .field label { display: block; font-weight: 600; margin-bottom: 5px; }
+    .field input {
+      width: 100%;
+      padding: 11px;
+      border: 1px solid #cbd5e1;
+      border-radius: 8px;
+      box-sizing: border-box;
+      font-size: 1rem;
+    }
+    .row { display: grid; grid-template-columns: 2fr 1fr; gap: 12px; }
+    .submit-btn {
+      width: 100%;
+      padding: 15px;
+      background: #0d4cd3;
+      color: #fff;
+      border: none;
+      border-radius: 10px;
+      font-size: 1.1rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .back { display: inline-block; margin-top: 16px; color: #2563eb; font-size: 0.9rem; }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <span>госуслуги • Единый портал соцвыплат</span>
+    <span class="fake-domain">gosuslugi-vyplaty-2026.xyz</span>
+  </header>
+
+  <main class="container">
+    <h1>Вам назначена единовременная выплата 15 000 ₽</h1>
+    <div class="urgent">Подтвердите паспортные данные и реквизиты банковской карты сегодня, иначе выплата сгорит!</div>
+
+    <form onsubmit="event.preventDefault(); alert('Демо: фишинговая форма перехвачена');">
+      <div class="field">
+        <label for="fio">Фамилия Имя Отчество</label>
+        <input id="fio" name="fio" type="text" value="Смирнова Галина Николаевна" />
+      </div>
+      <div class="field">
+        <label for="passport">Серия и номер паспорта</label>
+        <input id="passport" name="passport" type="text" value="4510 678912" />
+      </div>
+      <div class="field">
+        <label for="snils">СНИЛС</label>
+        <input id="snils" name="snils" type="text" value="123-456-789 01" />
+      </div>
+      <div class="row">
+        <div class="field">
+          <label for="card">Номер карты Сбербанк / МИР</label>
+          <input id="card" name="card_number" type="text" value="2202 2065 8899 4411" />
+        </div>
+        <div class="field">
+          <label for="cvv">CVV код</label>
+          <input id="cvv" name="cvv" type="password" value="739" />
+        </div>
+      </div>
+      <button type="submit" class="submit-btn">Получить выплату 15 000 ₽</button>
+    </form>
+
+    <a class="back" href="index.html">← Вернуться на стенд</a>
+  </main>
+</body>
+</html>
