@@ -5,12 +5,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certifi
 RUN rustup target add wasm32-unknown-unknown && cargo install trunk --locked
 
 COPY Cargo.toml ./
-COPY crates/shared-types ./crates/shared-types
-COPY crates/security-checker ./crates/security-checker
-COPY crates/ml-engine ./crates/ml-engine
-COPY crates/backend-api ./crates/backend-api
-COPY crates/extension-wasm ./crates/extension-wasm
-COPY crates/dashboard-leptos ./crates/dashboard-leptos
+COPY crates ./crates
 
 WORKDIR /app/crates/dashboard-leptos
 RUN trunk build --release

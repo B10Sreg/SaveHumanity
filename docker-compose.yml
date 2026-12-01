@@ -41,9 +41,24 @@ services:
       BIND_ADDR: "0.0.0.0:8080"
       DATABASE_URL: "postgres://shield:shield_dev_password@postgres:5432/shield_antidark"
       REDIS_URL: "redis://redis:6379"
-      RUST_LOG: "backend_api=info,ml_engine=info,tower_http=info"
+      TELEGRAM_BOT_TOKEN: "${TELEGRAM_BOT_TOKEN:-}"
+      TELEGRAM_DEFAULT_CHAT_ID: "${TELEGRAM_DEFAULT_CHAT_ID:-}"
+      RUST_LOG: "backend_api=info,ml_engine=info,telegram_guardian=info,site_auditor=info,tower_http=info"
     ports:
       - "8080:8080"
+
+  telegram-guardian:
+    profiles: ["bot"]
+    build:
+      context: .
+      dockerfile: docker/telegram-bot.Dockerfile
+    restart: unless-stopped
+    depends_on:
+      - backend-api
+    environment:
+      TELEGRAM_BOT_TOKEN: "${TELEGRAM_BOT_TOKEN:-}"
+      BACKEND_API_URL: "http://backend-api:8080"
+      RUST_LOG: "telegram_guardian=info"
 
   dashboard-leptos:
     build:
