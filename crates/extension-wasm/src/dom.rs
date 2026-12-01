@@ -284,6 +284,12 @@ pub fn scan_document(
         }
     }
 
+    let guardian_channel_id = if settings.guardian_channel_id.trim().is_empty() {
+        None
+    } else {
+        Some(settings.guardian_channel_id.trim().to_string())
+    };
+
     let request = AnalyzeRequest {
         url: analysis_url,
         page_title: redacted_title,
@@ -291,6 +297,7 @@ pub fn scan_document(
         dom_signals: signals,
         pii_stats,
         local_threats: Vec::new(),
+        guardian_channel_id,
     };
 
     DomScanOutput {

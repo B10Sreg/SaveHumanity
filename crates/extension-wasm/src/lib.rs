@@ -50,6 +50,7 @@ pub fn scan_and_protect(settings_json: &str) -> Result<JsValue, JsValue> {
                 dom_signals: Default::default(),
                 pii_stats: Default::default(),
                 local_threats: Vec::new(),
+                guardian_channel_id: None,
             },
             local_verdict: heuristics::analyze_locally(
                 "",

@@ -8,6 +8,78 @@ pub use error::*;
 pub use threats::*;
 pub use traits::*;
 
+/// Accessible plain-Russian voice alert formatter for visually impaired and elderly users.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct PlainRussianVoiceFormatter;
+
+impl VoiceAlertFormatter for PlainRussianVoiceFormatter {
+    fn format_voice_script(&self, threats: &[DetectedThreat], cooling_off_seconds: u32) -> String {
+        if threats.is_empty() {
+            return "Щит-Антиловушка проверил страницу. Опасных ловушек не обнаружено.".to_string();
+        }
+
+        let mut parts: Vec<String> = Vec::new();
+        parts.push("Внимание! Говорит голосовой помощник Щит-Антиловушка.".to_string());
+
+        for threat in threats.iter().take(3) {
+            if let Some(ft) = &threat.financial_terms {
+                if let Some(recurring) = ft.recurring_amount_rub {
+                    let rec_str = format_rub(recurring);
+                    let trial_prefix = match ft.trial_amount_rub {
+                        Some(t) => format!(
+                            "Вам предлагают пробный вход за {} рублей, но на самом деле ",
+                            format_rub(t)
+                        ),
+                        None => "На странице спрятано автосписание: ".to_string(),
+                    };
+                    let period_suffix = match ft.period_days {
+                        Some(7) => "каждую неделю".to_string(),
+                        Some(30) => "каждый месяц".to_string(),
+                        Some(d) => format!("каждые {d} дней"),
+                        None => "регулярно".to_string(),
+                    };
+                    parts.push(format!(
+                        "{trial_prefix}с вашей карты будут списывать {rec_str} рублей {period_suffix}."
+                    ));
+                    continue;
+                }
+            }
+
+            match threat.category {
+                ThreatCategory::PhishingTyposquatting => {
+                    parts.push(format!(
+                        "Опасность поддельного сайта! {} Ни в коем случае не вводите номер паспорта, СНИЛС и код с обратной стороны карты.",
+                        threat.summary_ru
+                    ));
+                }
+                ThreatCategory::MicroloanTrap => {
+                    parts.push(format!(
+                        "Найдены навязанные платные услуги. {} Мы уже сняли лишние галочки за вас.",
+                        threat.summary_ru
+                    ));
+                }
+                ThreatCategory::ManipulativeUi => {
+                    parts.push(
+                        "На странице есть ложный таймер срочности или обманные кнопки. Не торопитесь нажимать на яркие кнопки и крестики."
+                            .to_string(),
+                    );
+                }
+                ThreatCategory::HiddenSubscription => {
+                    parts.push(threat.summary_ru.clone());
+                }
+            }
+        }
+
+        if cooling_off_seconds > 0 {
+            parts.push(format!(
+                "Кнопки оплаты временно заблокированы на {cooling_off_seconds} секунд для вашей безопасности. Пожалуйста, не спешите и посоветуйтесь с близкими."
+            ));
+        }
+
+        parts.join(" ")
+    }
+}
+
 /// Builds a calm, plain-Russian cooling-off policy and voice script from detected threats.
 pub fn build_cooling_off_policy(
     threats: &[DetectedThreat],
@@ -22,7 +94,7 @@ pub fn build_cooling_off_policy(
             uncheck_addons: false,
             banner_title_ru: "Страница проверена".to_string(),
             banner_message_ru: "Опасных ловушек не обнаружено.".to_string(),
-            voice_script_ru: "Страница проверена. Опасных ловушек не обнаружено.".to_string(),
+            voice_script_ru: PlainRussianVoiceFormatter.format_voice_script(&[], 0),
         };
     }
 
@@ -62,10 +134,8 @@ pub fn build_cooling_off_policy(
         _ => "Проверьте условия перед оплатой".to_string(),
     };
 
-    let voice_script_ru = format!(
-        "Щит-Антиловушка предупреждает. {} Не торопитесь вводить данные карты.",
-        primary_message
-    );
+    let voice_script_ru =
+        PlainRussianVoiceFormatter.format_voice_script(threats, duration_seconds);
 
     CoolingOffPolicy {
         enabled: true,
@@ -115,6 +185,8 @@ mod tests {
         assert_eq!(policy.duration_seconds, 120);
         assert!(policy.banner_message_ru.contains("1990 ₽"));
         assert!(policy.banner_message_ru.contains("7 дн."));
+        assert!(policy.voice_script_ru.contains("1990 рублей каждую неделю"));
+        assert!(policy.voice_script_ru.contains("120 секунд"));
     }
 
     #[test]
@@ -139,6 +211,7 @@ mod tests {
                 ..Default::default()
             },
             local_threats: vec![],
+            guardian_channel_id: Some("123456789".to_string()),
         };
 
         let json = serde_json::to_string(&req).expect("serialize AnalyzeRequest");

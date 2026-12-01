@@ -66,6 +66,8 @@ impl CrowdsourcedThreatRepository for PostgresStore {
         Ok(UserTrapReportAck {
             report_id: id.to_string(),
             status: "queued_for_ml_review".to_string(),
+            moderation_score: 0.0,
+            blacklisted_domain: None,
             message_ru: "Спасибо! Жалоба сохранена и отправлена на ML-модерацию.".to_string(),
         })
     }
@@ -179,6 +181,8 @@ impl CrowdsourcedThreatRepository for InMemoryStore {
         Ok(UserTrapReportAck {
             report_id: id,
             status: "queued_for_ml_review".to_string(),
+            moderation_score: 0.0,
+            blacklisted_domain: None,
             message_ru: "Спасибо! Жалоба сохранена и отправлена на ML-модерацию.".to_string(),
         })
     }

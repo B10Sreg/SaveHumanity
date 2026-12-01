@@ -21,6 +21,9 @@ pub struct AnalyzeRequest {
     /// Optional local threats already found offline by the WASM engine.
     #[serde(default)]
     pub local_threats: Vec<DetectedThreat>,
+    /// Optional anonymized Telegram guardian channel ID («Цифровой внук» — v2 B2C).
+    #[serde(default)]
+    pub guardian_channel_id: Option<String>,
 }
 
 /// Output of the domain security / phishing / typosquatting checker.
@@ -109,7 +112,37 @@ pub struct DashboardStats {
     pub recent_incidents: Vec<IncidentRecord>,
 }
 
-/// Crowdsourced user report («Пожаловаться на ловушку» — v2+ ready).
+/// Automated ML moderation outcome for crowdsourced trap reports.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ModerationStatus {
+    /// Confirmed by ML/quorum and immediately promoted to global dynamic blacklist.
+    AutoApproved,
+    /// Queued for additional signals or human moderation.
+    QueuedForMlReview,
+    /// Rejected because the domain belongs to a verified official whitelist.
+    RejectedWhitelisted,
+}
+
+impl ModerationStatus {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::AutoApproved => "auto_approved",
+            Self::QueuedForMlReview => "queued_for_ml_review",
+            Self::RejectedWhitelisted => "rejected_whitelisted",
+        }
+    }
+
+    pub fn label_ru(self) -> &'static str {
+        match self {
+            Self::AutoApproved => "Одобрено ИИ (в чёрном списке)",
+            Self::QueuedForMlReview => "На проверке ИИ",
+            Self::RejectedWhitelisted => "Отклонено (белый список)",
+        }
+    }
+}
+
+/// Crowdsourced user report («Пожаловаться на ловушку» — v2 B2C).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct UserTrapReport {
     pub url: String,
@@ -118,16 +151,66 @@ pub struct UserTrapReport {
     pub dom_signals: DomHeuristicSignals,
 }
 
-/// Acknowledgement for crowdsourced report submission.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// Acknowledgement for crowdsourced report submission with ML moderation verdict.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct UserTrapReportAck {
     pub report_id: String,
     pub status: String,
+    #[serde(default)]
+    pub moderation_score: f32,
+    #[serde(default)]
+    pub blacklisted_domain: Option<String>,
     pub message_ru: String,
 }
 
-/// Extension user preferences stored in `browser.storage.local` / `chrome.storage.local`.
+/// Stored crowdsourced report record shown in the analytics dashboard.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CrowdsourcedReportRecord {
+    pub id: String,
+    pub domain: String,
+    pub category: ThreatCategory,
+    pub redacted_comment: String,
+    pub status: ModerationStatus,
+    pub moderation_score: f32,
+    pub created_at_unix: i64,
+}
+
+/// B2B Headless Scanner API audit request.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AuditRequest {
+    pub url: String,
+    #[serde(default)]
+    pub use_headless_browser: bool,
+}
+
+/// Request to send a test anonymized alert to «Цифровой внук» Telegram channel.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GuardianTestRequest {
+    pub guardian_channel_id: String,
+}
+
+/// Response for Telegram guardian test alert.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GuardianTestResponse {
+    pub delivered: bool,
+    pub mode: String,
+    pub message_ru: String,
+}
+
+/// Accessibility local TTS synthesis request.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TtsRequest {
+    pub text: String,
+    #[serde(default = "default_voice_rate")]
+    pub rate: f32,
+}
+
+fn default_voice_rate() -> f32 {
+    0.9
+}
+
+/// Extension user preferences stored in `browser.storage.local` / `chrome.storage.local`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ExtensionSettings {
     pub enabled: bool,
     pub backend_url: String,
@@ -136,6 +219,12 @@ pub struct ExtensionSettings {
     pub auto_uncheck_addons: bool,
     pub voice_alerts_enabled: bool,
     pub high_contrast_banner: bool,
+    #[serde(default = "default_voice_rate")]
+    pub voice_rate: f32,
+    #[serde(default)]
+    pub large_text_mode: bool,
+    #[serde(default)]
+    pub guardian_channel_id: String,
 }
 
 impl Default for ExtensionSettings {
@@ -148,6 +237,9 @@ impl Default for ExtensionSettings {
             auto_uncheck_addons: true,
             voice_alerts_enabled: false,
             high_contrast_banner: true,
+            voice_rate: 0.9,
+            large_text_mode: false,
+            guardian_channel_id: String::new(),
         }
     }
 }

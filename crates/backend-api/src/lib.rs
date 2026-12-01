@@ -48,6 +48,7 @@ mod tests {
             },
             pii_stats: Default::default(),
             local_threats: vec![],
+            guardian_channel_id: None,
         };
 
         let body_bytes = serde_json::to_vec(&payload).expect("serialize request");
