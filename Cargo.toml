@@ -5,6 +5,7 @@ members = [
     "crates/extension-wasm",
     "crates/security-checker",
     "crates/ml-engine",
+    "crates/telegram-guardian",
     "crates/backend-api",
     "crates/dashboard-leptos",
 ]
@@ -20,6 +21,8 @@ authors = ["B10Sreg <iam171181@gmail.com>"]
 shared-types = { path = "crates/shared-types" }
 security-checker = { path = "crates/security-checker" }
 ml-engine = { path = "crates/ml-engine" }
+telegram-guardian = { path = "crates/telegram-guardian" }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 thiserror = "2.0"
