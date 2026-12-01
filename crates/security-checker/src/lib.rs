@@ -1,4 +1,5 @@
 use std::collections::HashSet;
+use std::sync::{Arc, RwLock};
 
 use psl::Psl;
 use shared_types::{DomainSecurityChecker, DomainSecurityReport, ShieldError, ShieldResult};
@@ -57,11 +58,12 @@ const SUSPICIOUS_TLDS: &[&str] = &[
     "monster", "sbs",
 ];
 
-/// Registry-backed domain security & typosquatting checker.
+/// Thread-safe registry-backed domain security & typosquatting checker.
+/// Supports live runtime updates from ML-moderated crowdsourced reports and systemic DNS/AdBlock export.
 #[derive(Debug, Clone)]
 pub struct RegistrySecurityChecker {
-    whitelist: HashSet<String>,
-    blacklist: HashSet<String>,
+    whitelist: Arc<RwLock<HashSet<String>>>,
+    blacklist: Arc<RwLock<HashSet<String>>>,
 }
 
 impl Default for RegistrySecurityChecker {
@@ -106,17 +108,45 @@ impl RegistrySecurityChecker {
         }
 
         Self {
-            whitelist,
-            blacklist,
+            whitelist: Arc::new(RwLock::new(whitelist)),
+            blacklist: Arc::new(RwLock::new(blacklist)),
         }
     }
 
-    pub fn add_blacklisted_domain(&mut self, domain: String) {
-        self.blacklist.insert(domain.to_lowercase());
+    pub fn add_blacklisted_domain(&self, domain: impl Into<String>) {
+        let d = domain.into().trim().to_lowercase();
+        if d.is_empty() {
+            return;
+        }
+        if let Ok(wl) = self.whitelist.read() {
+            if wl.contains(&d) {
+                return;
+            }
+        }
+        if let Ok(mut bl) = self.blacklist.write() {
+            bl.insert(d);
+        }
     }
 
-    pub fn add_whitelisted_domain(&mut self, domain: String) {
-        self.whitelist.insert(domain.to_lowercase());
+    pub fn add_whitelisted_domain(&self, domain: impl Into<String>) {
+        let d = domain.into().trim().to_lowercase();
+        if d.is_empty() {
+            return;
+        }
+        if let Ok(mut wl) = self.whitelist.write() {
+            wl.insert(d);
+        }
+    }
+
+    /// Exports all blacklisted domains sorted alphabetically (for AdGuard / Pi-hole / Hosts systemic filters).
+    pub fn blacklisted_domains(&self) -> Vec<String> {
+        let mut list: Vec<String> = self
+            .blacklist
+            .read()
+            .map(|bl| bl.iter().cloned().collect())
+            .unwrap_or_default();
+        list.sort();
+        list
     }
 
     fn extract_registrable_domain(host: &str) -> String {
@@ -173,8 +203,16 @@ impl DomainSecurityChecker for RegistrySecurityChecker {
             || host.ends_with(".local")
             || host.ends_with(".localhost");
 
-        let is_whitelisted = self.whitelist.contains(&registrable) || self.whitelist.contains(&host);
-        let is_blacklisted = self.blacklist.contains(&registrable) || self.blacklist.contains(&host);
+        let is_whitelisted = self
+            .whitelist
+            .read()
+            .map(|wl| wl.contains(&registrable) || wl.contains(&host))
+            .unwrap_or(false);
+        let is_blacklisted = self
+            .blacklist
+            .read()
+            .map(|bl| bl.contains(&registrable) || bl.contains(&host))
+            .unwrap_or(false);
 
         let tld = registrable.rsplit('.').next().unwrap_or("");
         let suspicious_tld = SUSPICIOUS_TLDS.contains(&tld);

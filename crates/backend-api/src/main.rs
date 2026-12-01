@@ -6,9 +6,10 @@ use anyhow::Context;
 use backend_api::cache::{InMemoryVerdictCache, RedisVerdictCache, VerdictCache};
 use backend_api::routes::{build_router, AppState};
 use backend_api::storage::{InMemoryStore, IncidentStore, PostgresStore};
-use backend_api::v2_hooks::LoggingGuardianNotifier;
 use ml_engine::CandleOfferEngine;
 use security_checker::RegistrySecurityChecker;
+use site_auditor::ShieldSiteAuditor;
+use telegram_guardian::{TelegramGuardianConfig, TelegramGuardianNotifier};
 use tracing::{info, warn};
 use tracing_subscriber::EnvFilter;
 
@@ -16,8 +17,11 @@ use tracing_subscriber::EnvFilter;
 async fn main() -> anyhow::Result<()> {
     tracing_subscriber::fmt()
         .with_env_filter(
-            EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| EnvFilter::new("backend_api=info,ml_engine=info,tower_http=info")),
+            EnvFilter::try_from_default_env().unwrap_or_else(|_| {
+                EnvFilter::new(
+                    "backend_api=info,ml_engine=info,telegram_guardian=info,site_auditor=info,tower_http=info",
+                )
+            }),
         )
         .init();
 
@@ -64,19 +68,48 @@ async fn main() -> anyhow::Result<()> {
         }
     };
 
+    let security_checker = Arc::new(RegistrySecurityChecker::new());
+    if let Ok(persisted_domains) = store.load_blacklisted_domains().await {
+        for d in &persisted_domains {
+            security_checker.add_blacklisted_domain(d);
+        }
+        if !persisted_domains.is_empty() {
+            info!(
+                "Loaded {} persisted crowdsourced blacklisted domains",
+                persisted_domains.len()
+            );
+        }
+    }
+
     let model_dir = std::env::var("SHIELD_MODEL_DIR")
         .ok()
         .filter(|s| !s.trim().is_empty())
         .map(PathBuf::from);
-    let classifier = CandleOfferEngine::new(model_dir.as_deref())
-        .map_err(|e| anyhow::anyhow!("Failed to initialize Candle ML engine: {e}"))?;
+    let offer_classifier = Arc::new(
+        CandleOfferEngine::new(model_dir.as_deref())
+            .map_err(|e| anyhow::anyhow!("Failed to initialize Candle ML engine: {e}"))?,
+    );
+
+    let site_auditor = Arc::new(
+        ShieldSiteAuditor::new(
+            Arc::clone(&security_checker) as Arc<dyn shared_types::DomainSecurityChecker>,
+            Arc::clone(&offer_classifier) as Arc<dyn shared_types::OfferClassifier>,
+        )
+        .map_err(|e| anyhow::anyhow!("Failed to initialize B2B site auditor: {e}"))?,
+    );
+
+    let guardian_notifier = Arc::new(
+        TelegramGuardianNotifier::new(TelegramGuardianConfig::from_env())
+            .map_err(|e| anyhow::anyhow!("Failed to initialize Telegram Guardian: {e}"))?,
+    );
 
     let state = AppState {
-        security_checker: Arc::new(RegistrySecurityChecker::new()),
-        offer_classifier: Arc::new(classifier),
+        security_checker,
+        offer_classifier,
+        site_auditor,
         store,
         cache,
-        guardian_notifier: Arc::new(LoggingGuardianNotifier),
+        guardian_notifier,
     };
 
     let app = build_router(state);
@@ -84,7 +117,7 @@ async fn main() -> anyhow::Result<()> {
         .await
         .with_context(|| format!("Failed to bind {bind_addr}"))?;
 
-    info!("Shield Anti-Dark-Patterns API listening on http://{bind_addr}");
+    info!("Shield Anti-Dark-Patterns API v0.2 listening on http://{bind_addr}");
     axum::serve(listener, app).await.context("Axum server error")?;
     Ok(())
 }

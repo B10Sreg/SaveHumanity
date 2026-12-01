@@ -5,12 +5,14 @@ edition.workspace = true
 license.workspace = true
 repository.workspace = true
 authors.workspace = true
-description = "Async Axum REST API backend with PostgreSQL (sqlx), Redis verdict caching, and Candle ML engine"
+description = "Async Axum REST API backend with PostgreSQL (sqlx), Redis caching, Candle ML, Telegram Guardian, B2B Auditor, and Local TTS"
 
 [dependencies]
 shared-types = { workspace = true }
 security-checker = { workspace = true }
 ml-engine = { workspace = true }
+telegram-guardian = { workspace = true }
+site-auditor = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 anyhow = { workspace = true }

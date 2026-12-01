@@ -4,8 +4,9 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use shared_types::{
-    CategoryCount, CrowdsourcedThreatRepository, DashboardStats, DomainRiskSummary, IncidentRecord,
-    RiskLevel, ShieldError, ShieldResult, ThreatCategory, UserTrapReport, UserTrapReportAck,
+    CategoryCount, CrowdsourcedReportRecord, CrowdsourcedThreatRepository, DashboardStats,
+    DomainRiskSummary, IncidentRecord, ModerationStatus, RiskLevel, ShieldError, ShieldResult,
+    ThreatCategory, UserTrapReport, UserTrapReportAck,
 };
 use sqlx::{PgPool, Row};
 use tokio::sync::RwLock;
@@ -15,6 +16,17 @@ use uuid::Uuid;
 pub trait IncidentStore: Send + Sync + CrowdsourcedThreatRepository {
     async fn record_scan(&self, incident: Option<IncidentRecord>) -> ShieldResult<()>;
     async fn dashboard_stats(&self, cache_hit_rate: f32) -> ShieldResult<DashboardStats>;
+    async fn count_reports_for_domain(&self, domain: &str) -> ShieldResult<u64>;
+    async fn save_moderated_report(
+        &self,
+        report: &UserTrapReport,
+        domain: &str,
+        status: ModerationStatus,
+        moderation_score: f32,
+    ) -> ShieldResult<CrowdsourcedReportRecord>;
+    async fn list_reports(&self, limit: usize) -> ShieldResult<Vec<CrowdsourcedReportRecord>>;
+    async fn persist_blacklisted_domain(&self, domain: &str, source: &str) -> ShieldResult<()>;
+    async fn load_blacklisted_domains(&self) -> ShieldResult<Vec<String>>;
     fn backend_name(&self) -> &'static str;
 }
 
@@ -42,31 +54,15 @@ impl PostgresStore {
 #[async_trait]
 impl CrowdsourcedThreatRepository for PostgresStore {
     async fn submit_report(&self, report: &UserTrapReport) -> ShieldResult<UserTrapReportAck> {
-        let id = Uuid::new_v4();
-        let now = chrono::Utc::now().timestamp();
         let domain = extract_domain(&report.url);
-        let url_hash = hash_str(&report.url);
-        let category = category_to_str(report.category);
-
-        sqlx::query(
-            "INSERT INTO user_reports (id, domain, url_hash, category, redacted_comment, status, created_at_unix)
-             VALUES ($1, $2, $3, $4, $5, $6, $7)",
-        )
-        .bind(id)
-        .bind(domain)
-        .bind(url_hash)
-        .bind(category)
-        .bind(&report.redacted_comment)
-        .bind("queued_for_ml_review")
-        .bind(now)
-        .execute(&self.pool)
-        .await
-        .map_err(|e| ShieldError::Storage(e.to_string()))?;
+        let rec = self
+            .save_moderated_report(report, &domain, ModerationStatus::QueuedForMlReview, 0.0)
+            .await?;
 
         Ok(UserTrapReportAck {
-            report_id: id.to_string(),
-            status: "queued_for_ml_review".to_string(),
-            moderation_score: 0.0,
+            report_id: rec.id,
+            status: rec.status.as_str().to_string(),
+            moderation_score: rec.moderation_score,
             blacklisted_domain: None,
             message_ru: "Спасибо! Жалоба сохранена и отправлена на ML-модерацию.".to_string(),
         })
@@ -145,6 +141,108 @@ impl IncidentStore for PostgresStore {
         Ok(aggregate_stats(&incidents, total_scans, cache_hit_rate))
     }
 
+    async fn count_reports_for_domain(&self, domain: &str) -> ShieldResult<u64> {
+        let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM user_reports WHERE domain = $1")
+            .bind(domain.to_lowercase())
+            .fetch_one(&self.pool)
+            .await
+            .map_err(|e| ShieldError::Storage(e.to_string()))?;
+        Ok(count.max(0) as u64)
+    }
+
+    async fn save_moderated_report(
+        &self,
+        report: &UserTrapReport,
+        domain: &str,
+        status: ModerationStatus,
+        moderation_score: f32,
+    ) -> ShieldResult<CrowdsourcedReportRecord> {
+        let id = Uuid::new_v4();
+        let now = chrono::Utc::now().timestamp();
+        let url_hash = hash_str(&report.url);
+        let dom = domain.to_lowercase();
+
+        sqlx::query(
+            "INSERT INTO user_reports (id, domain, url_hash, category, redacted_comment, status, moderation_score, created_at_unix)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+        )
+        .bind(id)
+        .bind(&dom)
+        .bind(url_hash)
+        .bind(category_to_str(report.category))
+        .bind(&report.redacted_comment)
+        .bind(status.as_str())
+        .bind(moderation_score)
+        .bind(now)
+        .execute(&self.pool)
+        .await
+        .map_err(|e| ShieldError::Storage(e.to_string()))?;
+
+        Ok(CrowdsourcedReportRecord {
+            id: id.to_string(),
+            domain: dom,
+            category: report.category,
+            redacted_comment: report.redacted_comment.clone(),
+            status,
+            moderation_score,
+            created_at_unix: now,
+        })
+    }
+
+    async fn list_reports(&self, limit: usize) -> ShieldResult<Vec<CrowdsourcedReportRecord>> {
+        let rows = sqlx::query(
+            "SELECT id, domain, category, redacted_comment, status, moderation_score, created_at_unix
+             FROM user_reports
+             ORDER BY created_at_unix DESC
+             LIMIT $1",
+        )
+        .bind(limit.min(200) as i64)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| ShieldError::Storage(e.to_string()))?;
+
+        Ok(rows
+            .into_iter()
+            .map(|r| CrowdsourcedReportRecord {
+                id: r
+                    .try_get::<Uuid, _>("id")
+                    .map(|u| u.to_string())
+                    .unwrap_or_default(),
+                domain: r.try_get("domain").unwrap_or_default(),
+                category: str_to_category(&r.try_get::<String, _>("category").unwrap_or_default()),
+                redacted_comment: r.try_get("redacted_comment").unwrap_or_default(),
+                status: str_to_mod_status(&r.try_get::<String, _>("status").unwrap_or_default()),
+                moderation_score: r.try_get("moderation_score").unwrap_or(0.0),
+                created_at_unix: r.try_get("created_at_unix").unwrap_or(0),
+            })
+            .collect())
+    }
+
+    async fn persist_blacklisted_domain(&self, domain: &str, source: &str) -> ShieldResult<()> {
+        let now = chrono::Utc::now().timestamp();
+        sqlx::query(
+            "INSERT INTO domain_rules (domain, rule_type, source, created_at_unix)
+             VALUES ($1, 'blacklist', $2, $3)
+             ON CONFLICT (domain) DO NOTHING",
+        )
+        .bind(domain.to_lowercase())
+        .bind(source)
+        .bind(now)
+        .execute(&self.pool)
+        .await
+        .map_err(|e| ShieldError::Storage(e.to_string()))?;
+        Ok(())
+    }
+
+    async fn load_blacklisted_domains(&self) -> ShieldResult<Vec<String>> {
+        let rows: Vec<String> =
+            sqlx::query_scalar("SELECT domain FROM domain_rules WHERE rule_type = 'blacklist'")
+                .fetch_all(&self.pool)
+                .await
+                .map_err(|e| ShieldError::Storage(e.to_string()))?;
+        Ok(rows)
+    }
+
     fn backend_name(&self) -> &'static str {
         "postgresql"
     }
@@ -154,7 +252,8 @@ impl IncidentStore for PostgresStore {
 pub struct InMemoryStore {
     total_scans: AtomicU64,
     incidents: Arc<RwLock<Vec<IncidentRecord>>>,
-    reports: Arc<RwLock<Vec<UserTrapReport>>>,
+    reports: Arc<RwLock<Vec<CrowdsourcedReportRecord>>>,
+    dynamic_blacklist: Arc<RwLock<Vec<String>>>,
 }
 
 impl Default for InMemoryStore {
@@ -169,6 +268,7 @@ impl InMemoryStore {
             total_scans: AtomicU64::new(0),
             incidents: Arc::new(RwLock::new(Vec::new())),
             reports: Arc::new(RwLock::new(Vec::new())),
+            dynamic_blacklist: Arc::new(RwLock::new(Vec::new())),
         }
     }
 }
@@ -176,12 +276,15 @@ impl InMemoryStore {
 #[async_trait]
 impl CrowdsourcedThreatRepository for InMemoryStore {
     async fn submit_report(&self, report: &UserTrapReport) -> ShieldResult<UserTrapReportAck> {
-        let id = Uuid::new_v4().to_string();
-        self.reports.write().await.push(report.clone());
+        let domain = extract_domain(&report.url);
+        let rec = self
+            .save_moderated_report(report, &domain, ModerationStatus::QueuedForMlReview, 0.0)
+            .await?;
+
         Ok(UserTrapReportAck {
-            report_id: id,
-            status: "queued_for_ml_review".to_string(),
-            moderation_score: 0.0,
+            report_id: rec.id,
+            status: rec.status.as_str().to_string(),
+            moderation_score: rec.moderation_score,
             blacklisted_domain: None,
             message_ru: "Спасибо! Жалоба сохранена и отправлена на ML-модерацию.".to_string(),
         })
@@ -208,6 +311,54 @@ impl IncidentStore for InMemoryStore {
         Ok(aggregate_stats(&guard, total, cache_hit_rate))
     }
 
+    async fn count_reports_for_domain(&self, domain: &str) -> ShieldResult<u64> {
+        let target = domain.to_lowercase();
+        let guard = self.reports.read().await;
+        Ok(guard.iter().filter(|r| r.domain == target).count() as u64)
+    }
+
+    async fn save_moderated_report(
+        &self,
+        report: &UserTrapReport,
+        domain: &str,
+        status: ModerationStatus,
+        moderation_score: f32,
+    ) -> ShieldResult<CrowdsourcedReportRecord> {
+        let rec = CrowdsourcedReportRecord {
+            id: Uuid::new_v4().to_string(),
+            domain: domain.to_lowercase(),
+            category: report.category,
+            redacted_comment: report.redacted_comment.clone(),
+            status,
+            moderation_score,
+            created_at_unix: chrono::Utc::now().timestamp(),
+        };
+        let mut guard = self.reports.write().await;
+        guard.insert(0, rec.clone());
+        if guard.len() > 300 {
+            guard.truncate(300);
+        }
+        Ok(rec)
+    }
+
+    async fn list_reports(&self, limit: usize) -> ShieldResult<Vec<CrowdsourcedReportRecord>> {
+        let guard = self.reports.read().await;
+        Ok(guard.iter().take(limit.min(200)).cloned().collect())
+    }
+
+    async fn persist_blacklisted_domain(&self, domain: &str, _source: &str) -> ShieldResult<()> {
+        let dom = domain.to_lowercase();
+        let mut guard = self.dynamic_blacklist.write().await;
+        if !guard.iter().any(|d| d == &dom) {
+            guard.push(dom);
+        }
+        Ok(())
+    }
+
+    async fn load_blacklisted_domains(&self) -> ShieldResult<Vec<String>> {
+        Ok(self.dynamic_blacklist.read().await.clone())
+    }
+
     fn backend_name(&self) -> &'static str {
         "in-memory"
     }
@@ -225,7 +376,6 @@ fn aggregate_stats(
     for inc in incidents {
         *cat_counts.entry(inc.primary_category).or_insert(0) += 1;
 
-        // Estimate monthly user savings from blocked recurring subscriptions / traps
         if let Some(amount) = inc.recurring_amount_rub {
             let mult = match inc.period_days {
                 Some(d) if d > 0 => (30.0 / f64::from(d)).clamp(1.0, 6.0),
@@ -353,5 +503,13 @@ fn str_to_risk(s: &str) -> RiskLevel {
         "medium" => RiskLevel::Medium,
         "low" => RiskLevel::Low,
         _ => RiskLevel::Safe,
+    }
+}
+
+fn str_to_mod_status(s: &str) -> ModerationStatus {
+    match s {
+        "auto_approved" => ModerationStatus::AutoApproved,
+        "rejected_whitelisted" => ModerationStatus::RejectedWhitelisted,
+        _ => ModerationStatus::QueuedForMlReview,
     }
 }
