@@ -1,0 +1,15 @@
+[package]
+name = "dashboard-leptos"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+description = "Real-time threat analytics dashboard in Pure Rust WASM (Leptos) for Shield Anti-Dark-Patterns"
+
+[dependencies]
+shared-types = { workspace = true }
+leptos = { workspace = true }
+gloo-net = { workspace = true }
+gloo-timers = { workspace = true }
+wasm-bindgen-futures = { workspace = true }

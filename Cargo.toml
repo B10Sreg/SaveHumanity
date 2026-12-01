@@ -6,6 +6,7 @@ members = [
     "crates/security-checker",
     "crates/ml-engine",
     "crates/backend-api",
+    "crates/dashboard-leptos",
 ]
 
 [workspace.package]
@@ -48,6 +49,10 @@ candle-core = "0.8"
 candle-nn = "0.8"
 candle-transformers = "0.8"
 tokenizers = { version = "0.21", default-features = false, features = ["fancy-regex"] }
+leptos = { version = "0.7", features = ["csr"] }
+gloo-net = "0.6"
+gloo-timers = { version = "0.3", features = ["futures"] }
+wasm-bindgen-futures = "0.4"
 
 [profile.release]
 lto = true
