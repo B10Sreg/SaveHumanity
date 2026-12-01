@@ -1,0 +1,33 @@
+[package]
+name = "site-auditor"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+description = "B2B Headless Scanner API & Pure-Rust PDF/JSON Dark-Pattern Compliance Auditor"
+
+[features]
+default = []
+# Optional real Chromium CDP driver via chromiumoxide when Chromium is installed on the host.
+headless-cdp = ["dep:chromiumoxide", "dep:futures"]
+
+[dependencies]
+shared-types = { workspace = true }
+async-trait = { workspace = true }
+reqwest = { workspace = true }
+scraper = { workspace = true }
+pdf-writer = { workspace = true }
+regex = { workspace = true }
+sha2 = { workspace = true }
+hex = { workspace = true }
+chrono = { workspace = true }
+tracing = { workspace = true }
+chromiumoxide = { version = "0.7", default-features = false, features = ["tokio-runtime"], optional = true }
+futures = { version = "0.3", optional = true }
+
+[dev-dependencies]
+security-checker = { workspace = true }
+ml-engine = { workspace = true }
+tokio = { workspace = true }
+axum = { workspace = true }
