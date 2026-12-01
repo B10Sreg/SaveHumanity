@@ -3,18 +3,21 @@ import { extApi, getSettings } from "./browser-api.js";
 const tabVerdicts = new Map();
 let cachedWasmBase64 = null;
 
-async function getWasmBase64() {
-  if (cachedWasmBase64) return cachedWasmBase64;
-  const url = extApi.runtime.getURL("pkg/extension_wasm_bg.wasm");
-  const resp = await fetch(url);
-  const buf = await resp.arrayBuffer();
+function arrayBufferToBase64(buf) {
   const bytes = new Uint8Array(buf);
   let binary = "";
   const chunkSize = 0x8000;
   for (let i = 0; i < bytes.length; i += chunkSize) {
     binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
   }
-  cachedWasmBase64 = btoa(binary);
+  return btoa(binary);
+}
+
+async function getWasmBase64() {
+  if (cachedWasmBase64) return cachedWasmBase64;
+  const url = extApi.runtime.getURL("pkg/extension_wasm_bg.wasm");
+  const resp = await fetch(url);
+  cachedWasmBase64 = arrayBufferToBase64(await resp.arrayBuffer());
   return cachedWasmBase64;
 }
 
@@ -35,7 +38,7 @@ function updateBadge(tabId, verdict) {
   }
 }
 
-async function fetchJsonWithTimeout(url, options, timeoutMs = 4500) {
+async function fetchJsonWithTimeout(url, options, timeoutMs = 5000) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
@@ -126,6 +129,44 @@ extApi.runtime.onMessage.addListener((message, sender, sendResponse) => {
         }
       }
 
+      case "TEST_GUARDIAN": {
+        const settings = await getSettings();
+        const baseUrl = (settings.backend_url || "http://127.0.0.1:8080").replace(/\/+$/, "");
+        try {
+          const res = await fetchJsonWithTimeout(`${baseUrl}/api/v1/guardian/test`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              guardian_channel_id: message.guardian_channel_id || settings.guardian_channel_id,
+            }),
+          });
+          return { ok: true, result: res };
+        } catch (err) {
+          return { ok: false, error: String(err) };
+        }
+      }
+
+      case "FETCH_TTS_AUDIO": {
+        const settings = await getSettings();
+        if (!settings.use_backend_api) return { ok: false };
+        const baseUrl = (settings.backend_url || "http://127.0.0.1:8080").replace(/\/+$/, "");
+        try {
+          const resp = await fetch(`${baseUrl}/api/v1/tts`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              text: message.text || "",
+              rate: message.rate || settings.voice_rate || 0.9,
+            }),
+          });
+          if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+          const b64 = arrayBufferToBase64(await resp.arrayBuffer());
+          return { ok: true, base64Wav: b64 };
+        } catch (err) {
+          return { ok: false, error: String(err) };
+        }
+      }
+
       default:
         return { ok: false, error: "Unknown message type" };
     }
@@ -135,5 +176,5 @@ extApi.runtime.onMessage.addListener((message, sender, sendResponse) => {
     .then((res) => sendResponse(res))
     .catch((err) => sendResponse({ ok: false, error: String(err) }));
 
-  return true; // keep async message channel open in Chrome, Firefox, and Safari
+  return true;
 });

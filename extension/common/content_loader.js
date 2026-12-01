@@ -1,5 +1,5 @@
 // Minimal JS bootstrap for Rust/WASM Shield Anti-Dark-Patterns core
-// Compatible with Chrome/Chromium, Firefox/Gecko, and Safari/WebKit MV3 content scripts.
+// Compatible with Chrome/Chromium/Kiwi, Firefox/Gecko/Android, and Safari/WebKit/iOS MV3.
 
 (function bootstrapShieldContentScript() {
   if (globalThis.__SHIELD_ANTIDARK_LOADED__) return;
@@ -14,6 +14,9 @@
     auto_uncheck_addons: true,
     voice_alerts_enabled: false,
     high_contrast_banner: true,
+    voice_rate: 0.9,
+    large_text_mode: false,
+    guardian_channel_id: "",
   };
 
   let wasmModule = null;
@@ -22,7 +25,7 @@
 
   async function loadSettings() {
     try {
-      const res = await api.storage.local.get("shield_settings");
+      const res = await Promise.resolve(api.storage.local.get("shield_settings"));
       return { ...DEFAULT_SETTINGS, ...(res?.shield_settings ?? {}) };
     } catch {
       return { ...DEFAULT_SETTINGS };
@@ -50,7 +53,6 @@
       const buf = await resp.arrayBuffer();
       await mod.default({ module_or_path: buf });
     } catch {
-      // Fallback for strict page CSP / Safari sandbox: fetch WASM bytes via background script
       const bg = await api.runtime.sendMessage({ type: "GET_WASM_BYTES" });
       if (!bg?.ok || !bg.base64) {
         throw new Error("Unable to load Shield WASM binary");
@@ -72,7 +74,6 @@
       const payload = mod.scan_and_protect(settingsJson);
       lastScanPayload = payload;
 
-      // Update popup/badge immediately with fast offline WASM verdict
       await api.runtime.sendMessage({
         type: "UPDATE_TAB_STATE",
         verdict: payload.local_verdict,
@@ -81,7 +82,6 @@
         url: payload.request?.url || location.href,
       });
 
-      // Optionally enrich with backend-api (strictly sending ONLY PII-redacted payload)
       if (settings.use_backend_api && payload.request) {
         const bgResp = await api.runtime.sendMessage({
           type: "ANALYZE_PAGE",
@@ -105,38 +105,64 @@
     }
   }
 
-  // Listen for user trap report events dispatched by the Rust Shadow DOM banner
+  async function submitTrapReport(category, rawComment) {
+    const mod = await ensureWasmInitialized();
+    const commentRaw = rawComment || "Жалоба на тёмный паттерн";
+    const redactedObj = mod.redact_pii_js(commentRaw);
+
+    return await api.runtime.sendMessage({
+      type: "REPORT_TRAP",
+      report: {
+        url: lastScanPayload?.request?.url || location.href.split("?")[0],
+        category: category || "hidden_subscription",
+        redacted_comment: redactedObj?.redacted || commentRaw,
+        dom_signals: lastScanPayload?.request?.dom_signals || {
+          prechecked_addons_count: 0,
+          prechecked_addon_labels: [],
+          fine_print_blocks_count: 0,
+          min_offer_font_size_px: null,
+          min_offer_contrast_ratio: null,
+          fake_ui_elements_count: 0,
+          urgency_timer_detected: false,
+          sensitive_form_detected: false,
+        },
+      },
+    });
+  }
+
+  // Crowdsourced trap reporting from Shadow DOM banner
   document.addEventListener("shield-report-trap", async (ev) => {
     try {
       const detail = typeof ev.detail === "string" ? JSON.parse(ev.detail) : ev.detail || {};
-      const mod = await ensureWasmInitialized();
-      const commentRaw = detail.comment || "Жалоба на тёмный паттерн";
-      const redactedObj = mod.redact_pii_js(commentRaw);
-
-      await api.runtime.sendMessage({
-        type: "REPORT_TRAP",
-        report: {
-          url: lastScanPayload?.request?.url || location.href.split("?")[0],
-          category: detail.category || "hidden_subscription",
-          redacted_comment: redactedObj?.redacted || commentRaw,
-          dom_signals: lastScanPayload?.request?.dom_signals || {
-            prechecked_addons_count: 0,
-            prechecked_addon_labels: [],
-            fine_print_blocks_count: 0,
-            min_offer_font_size_px: null,
-            min_offer_contrast_ratio: null,
-            fake_ui_elements_count: 0,
-            urgency_timer_detected: false,
-            sensitive_form_detected: false,
-          },
-        },
-      });
+      const res = await submitTrapReport(detail.category, detail.comment);
+      const host = document.getElementById("shield-antidark-root");
+      const statusEl = host?.shadowRoot?.getElementById("shield-status");
+      if (statusEl && res?.ok && res.ack?.message_ru) {
+        statusEl.textContent = `🚩 ${res.ack.message_ru}`;
+      }
     } catch (err) {
       console.warn("[Shield Anti-Dark-Patterns] Report failed:", err);
     }
   });
 
-  // Listen for popup commands (rescan / report)
+  // Local TTS audio fallback when Web Speech API has no Russian voices
+  document.addEventListener("shield-speak-fallback", async (ev) => {
+    try {
+      const detail = typeof ev.detail === "string" ? JSON.parse(ev.detail) : ev.detail || {};
+      const res = await api.runtime.sendMessage({
+        type: "FETCH_TTS_AUDIO",
+        text: detail.text || "",
+        rate: detail.rate || 0.9,
+      });
+      if (res?.ok && res.base64Wav) {
+        const audio = new Audio(`data:audio/wav;base64,${res.base64Wav}`);
+        audio.play().catch(() => {});
+      }
+    } catch (err) {
+      console.warn("[Shield Anti-Dark-Patterns] Local TTS fallback skipped:", err);
+    }
+  });
+
   api.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     if (msg?.type === "RESCAN_PAGE") {
       runScan()
@@ -145,21 +171,14 @@
       return true;
     }
     if (msg?.type === "TRIGGER_REPORT") {
-      document.dispatchEvent(
-        new CustomEvent("shield-report-trap", {
-          detail: JSON.stringify({
-            category: msg.category || "hidden_subscription",
-            comment: msg.comment || "Жалоба пользователя из меню расширения",
-          }),
-        })
-      );
-      sendResponse({ ok: true });
-      return false;
+      submitTrapReport(msg.category, msg.comment)
+        .then((res) => sendResponse(res))
+        .catch((err) => sendResponse({ ok: false, error: String(err) }));
+      return true;
     }
     return false;
   });
 
-  // Run initial scan + watch for dynamically injected modals/checkouts (SPA support)
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", () => {
       runScan();
@@ -169,7 +188,6 @@
   }
 
   const observer = new MutationObserver((mutations) => {
-    // Ignore mutations inside our own Shadow DOM root
     const hasExternalChange = mutations.some(
       (m) => m.target?.id !== "shield-antidark-root" && m.addedNodes.length > 0
     );

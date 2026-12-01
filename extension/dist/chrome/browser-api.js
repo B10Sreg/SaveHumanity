@@ -1,4 +1,4 @@
-// Cross-browser WebExtension API bridge (Chrome/Edge/Brave/Opera/Yandex, Firefox/LibreWolf/Zen, Safari/Orion)
+// Cross-browser WebExtension API bridge (Chrome/Edge/Brave/Opera/Yandex/Kiwi, Firefox/LibreWolf/Zen/Android, Safari/Orion/iOS)
 
 export const extApi = globalThis.browser ?? globalThis.chrome;
 
@@ -10,6 +10,9 @@ export const DEFAULT_SETTINGS = {
   auto_uncheck_addons: true,
   voice_alerts_enabled: false,
   high_contrast_banner: true,
+  voice_rate: 0.9,
+  large_text_mode: false,
+  guardian_channel_id: "",
 };
 
 export async function getSettings() {

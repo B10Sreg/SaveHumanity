@@ -18,8 +18,9 @@ thread_local! {
     static ACTIVE_CLOSURE: RefCell<Option<Closure<dyn FnMut()>>> = const { RefCell::new(None) };
 }
 
-/// Renders (or updates) an isolated Shadow DOM accessibility warning banner
-/// and starts the cooling-off countdown locking payment buttons.
+/// Renders (or updates) an isolated, mobile-responsive, WCAG AAA Shadow DOM accessibility banner
+/// with cooling-off timer, voice assistant controls (Web Speech API + local TTS fallback),
+/// large-text mode, relative helper, and crowdsourced reporting.
 pub fn render_protection_overlay(
     window: &Window,
     document: &Document,
@@ -70,11 +71,17 @@ pub fn render_protection_overlay(
 
     let pii_badge = if pii_stats.total_redacted() > 0 {
         format!(
-            "<span class='pill safe'>🔒 Скрыто ПДн до проверки: {}</span>",
+            "<span class='pill safe'>🔒 Скрыто ПДн: {}</span>",
             pii_stats.total_redacted()
         )
     } else {
-        "<span class='pill safe'>🔒 Приватность: ПДн не передаются</span>".to_string()
+        "<span class='pill safe'>🔒 Без передачи ПДн</span>".to_string()
+    };
+
+    let guardian_badge = if !settings.guardian_channel_id.trim().is_empty() {
+        "<span class='pill info'>🤖 Цифровой внук активен</span>".to_string()
+    } else {
+        String::new()
     };
 
     let risk_badge = format!(
@@ -88,6 +95,11 @@ pub fn render_protection_overlay(
     } else {
         "#ffffff"
     };
+    let large_class = if settings.large_text_mode {
+        "banner large-text"
+    } else {
+        "banner"
+    };
 
     let html = format!(
         r#"
@@ -95,45 +107,48 @@ pub fn render_protection_overlay(
           :host {{
             all: initial;
             position: fixed;
-            top: 16px;
-            right: 16px;
-            left: 16px;
+            top: 14px;
+            right: 14px;
+            left: 14px;
             z-index: 2147483647;
             font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
             pointer-events: none;
           }}
           .banner {{
             pointer-events: auto;
-            max-width: 860px;
+            max-width: 880px;
             margin: 0 auto;
             background: {bg_color};
             color: #111827;
             border: 4px solid #b91c1c;
             border-radius: 18px;
-            box-shadow: 0 20px 50px rgba(0, 0, 0, 0.35);
-            padding: 22px 26px;
+            box-shadow: 0 20px 50px rgba(0, 0, 0, 0.38);
+            padding: 20px 24px;
             line-height: 1.5;
+            max-height: 82vh;
+            overflow-y: auto;
           }}
+          .banner.large-text .main-msg {{ font-size: 25px; line-height: 1.4; }}
+          .banner.large-text ul.threats {{ font-size: 21px; }}
+          .banner.large-text .timer-box {{ font-size: 21px; }}
+          .banner.large-text button {{ font-size: 18px; padding: 14px 18px; }}
           .header {{
             display: flex;
             flex-wrap: wrap;
             align-items: center;
             justify-content: space-between;
             gap: 10px;
-            margin-bottom: 12px;
+            margin-bottom: 10px;
           }}
           .brand {{
             font-size: 20px;
             font-weight: 900;
             color: #991b1b;
-            display: flex;
-            align-items: center;
-            gap: 8px;
           }}
           .badges {{
             display: flex;
             flex-wrap: wrap;
-            gap: 8px;
+            gap: 6px;
           }}
           .pill {{
             font-size: 13px;
@@ -151,9 +166,14 @@ pub fn render_protection_overlay(
             color: #166534;
             border: 1px solid #4ade80;
           }}
+          .pill.info {{
+            background: #dbeafe;
+            color: #1e40af;
+            border: 1px solid #60a5fa;
+          }}
           .main-msg {{
             font-size: 20px;
-            font-weight: 700;
+            font-weight: 800;
             color: #111827;
             margin: 10px 0 14px;
             background: #fef2f2;
@@ -162,7 +182,7 @@ pub fn render_protection_overlay(
             border-radius: 8px;
           }}
           ul.threats {{
-            margin: 0 0 16px;
+            margin: 0 0 14px;
             padding-left: 22px;
             font-size: 16px;
             color: #1f2937;
@@ -185,34 +205,28 @@ pub fn render_protection_overlay(
           .actions {{
             display: flex;
             flex-wrap: wrap;
-            gap: 10px;
+            gap: 8px;
           }}
           button {{
             font-family: inherit;
             font-size: 15px;
             font-weight: 700;
-            padding: 10px 16px;
+            min-height: 44px;
+            padding: 10px 15px;
             border-radius: 10px;
             border: 2px solid transparent;
             cursor: pointer;
           }}
-          .btn-voice {{
-            background: #1d4ed8;
-            color: #ffffff;
+          button:focus-visible {{
+            outline: 3px solid #1d4ed8;
+            outline-offset: 2px;
           }}
-          .btn-family {{
-            background: #047857;
-            color: #ffffff;
-          }}
-          .btn-report {{
-            background: #ffffff;
-            color: #991b1b;
-            border-color: #dc2626;
-          }}
-          .btn-collapse {{
-            background: #e5e7eb;
-            color: #111827;
-          }}
+          .btn-voice {{ background: #1d4ed8; color: #ffffff; }}
+          .btn-stop {{ background: #334155; color: #ffffff; }}
+          .btn-large {{ background: #fef08a; color: #111827; border-color: #ca8a04; }}
+          .btn-family {{ background: #047857; color: #ffffff; }}
+          .btn-report {{ background: #ffffff; color: #991b1b; border-color: #dc2626; }}
+          .btn-collapse {{ background: #e5e7eb; color: #111827; }}
           .status-note {{
             font-size: 14px;
             color: #065f46;
@@ -234,12 +248,41 @@ pub fn render_protection_overlay(
             cursor: pointer;
             border: 3px solid #fef3c7;
           }}
+          /* Mobile adaptation for Firefox Android, Kiwi Browser, Safari iOS */
+          @media (max-width: 640px) {{
+            :host {{
+              top: auto;
+              bottom: 0;
+              left: 0;
+              right: 0;
+            }}
+            .banner {{
+              border-radius: 20px 20px 0 0;
+              border-bottom: none;
+              padding: 16px;
+              max-height: 75vh;
+            }}
+            .main-msg {{ font-size: 18px; padding: 10px 12px; }}
+            .actions {{
+              display: grid;
+              grid-template-columns: 1fr 1fr;
+              width: 100%;
+            }}
+            button {{
+              min-height: 48px;
+              font-size: 15px;
+              width: 100%;
+            }}
+            .collapsed-pill {{
+              margin: 0 12px 12px 0;
+            }}
+          }}
         </style>
 
-        <div class="banner" id="shield-banner" role="alert" aria-live="assertive">
+        <div class="{large_class}" id="shield-banner" role="alertdialog" aria-live="assertive" aria-label="Предупреждение Щит-Антиловушка">
           <div class="header">
             <div class="brand">🛡️ Щит-Антиловушка — {title}</div>
-            <div class="badges">{risk_badge}{pii_badge}</div>
+            <div class="badges">{risk_badge}{pii_badge}{guardian_badge}</div>
           </div>
           <div class="main-msg">{message}</div>
           <ul class="threats">{threats_html}</ul>
@@ -249,7 +292,9 @@ pub fn render_protection_overlay(
             </div>
             <div class="actions">
               <button type="button" class="btn-voice" id="shield-btn-voice">🔊 Озвучить</button>
-              <button type="button" class="btn-family" id="shield-btn-family">👨‍👩‍👧 Посоветоваться с близкими</button>
+              <button type="button" class="btn-stop" id="shield-btn-stop">⏹ Стоп</button>
+              <button type="button" class="btn-large" id="shield-btn-large">🔍 Крупнее</button>
+              <button type="button" class="btn-family" id="shield-btn-family">👨‍👩‍👧 Близким</button>
               <button type="button" class="btn-report" id="shield-btn-report">🚩 Пожаловаться</button>
               <button type="button" class="btn-collapse" id="shield-btn-collapse">Свернуть</button>
             </div>
@@ -257,24 +302,26 @@ pub fn render_protection_overlay(
           <div class="status-note" id="shield-status"></div>
         </div>
         <button type="button" class="collapsed-pill" id="shield-expand-pill">
-          🛡️ Щит-Антиловушка: активна защита (<span id="shield-pill-secs">{duration}</span> сек.)
+          🛡️ Щит: защита активна (<span id="shield-pill-secs">{duration}</span> сек.)
         </button>
         "#,
         bg_color = bg_color,
+        large_class = large_class,
         title = escape_html(&verdict.cooling_off.banner_title_ru),
         risk_badge = risk_badge,
         pii_badge = pii_badge,
+        guardian_badge = guardian_badge,
         message = escape_html(&verdict.cooling_off.banner_message_ru),
         threats_html = threats_html,
         duration = duration,
     );
 
     shadow.set_inner_html(&html);
-    wire_banner_buttons(window, document, &shadow, verdict);
+    wire_banner_buttons(window, document, &shadow, verdict, settings);
     start_cooling_off_timer(window, document, verdict.cooling_off.lock_payment_buttons);
 
     if settings.voice_alerts_enabled {
-        speak_russian(window, &verdict.cooling_off.voice_script_ru);
+        speak_russian(window, document, &verdict.cooling_off.voice_script_ru, settings.voice_rate);
     }
 }
 
@@ -297,23 +344,60 @@ fn wire_banner_buttons(
     document: &Document,
     shadow: &web_sys::ShadowRoot,
     verdict: &AnalyzeResponse,
+    settings: &ExtensionSettings,
 ) {
-    // 1. Voice button (Web Speech API Accessibility)
+    let voice_rate = settings.voice_rate.clamp(0.6, 1.3);
+
+    // 1. Voice button (Web Speech API + local backend TTS fallback)
     if let Some(btn) = shadow.get_element_by_id("shield-btn-voice") {
         let win_clone = window.clone();
+        let doc_clone = document.clone();
         let script = verdict.cooling_off.voice_script_ru.clone();
         let status_el = shadow.get_element_by_id("shield-status");
         let cb = Closure::<dyn FnMut()>::new(move || {
-            speak_russian(&win_clone, &script);
+            speak_russian(&win_clone, &doc_clone, &script, voice_rate);
             if let Some(st) = &status_el {
-                st.set_text_content(Some("🔊 Озвучивание предупреждения запущено..."));
+                st.set_text_content(Some("🔊 Голосовой помощник читает условия предупреждения..."));
             }
         });
         let _ = btn.add_event_listener_with_callback("click", cb.as_ref().unchecked_ref());
         cb.forget();
     }
 
-    // 2. Ask relatives button (copies PII-free safe summary to clipboard)
+    // 2. Stop speech button
+    if let Some(btn) = shadow.get_element_by_id("shield-btn-stop") {
+        let win_clone = window.clone();
+        let status_el = shadow.get_element_by_id("shield-status");
+        let cb = Closure::<dyn FnMut()>::new(move || {
+            if let Ok(synth) = win_clone.speech_synthesis() {
+                synth.cancel();
+            }
+            if let Some(st) = &status_el {
+                st.set_text_content(Some("⏹ Озвучивание остановлено."));
+            }
+        });
+        let _ = btn.add_event_listener_with_callback("click", cb.as_ref().unchecked_ref());
+        cb.forget();
+    }
+
+    // 3. Large text accessibility toggle
+    if let (Some(btn), Some(banner)) = (
+        shadow.get_element_by_id("shield-btn-large"),
+        shadow.get_element_by_id("shield-banner"),
+    ) {
+        let cb = Closure::<dyn FnMut()>::new(move || {
+            let cls = banner.class_name();
+            if cls.contains("large-text") {
+                banner.set_class_name("banner");
+            } else {
+                banner.set_class_name("banner large-text");
+            }
+        });
+        let _ = btn.add_event_listener_with_callback("click", cb.as_ref().unchecked_ref());
+        cb.forget();
+    }
+
+    // 4. Ask relatives button (copies PII-free safe summary to clipboard)
     if let Some(btn) = shadow.get_element_by_id("shield-btn-family") {
         let win_clone = window.clone();
         let msg = format!(
@@ -326,7 +410,7 @@ fn wire_banner_buttons(
             let _ = clipboard.write_text(&msg);
             if let Some(st) = &status_el {
                 st.set_text_content(Some(
-                    "✅ Безопасный текст скопирован! Отправьте его близким в мессенджере.",
+                    "✅ Безопасный текст без ПДн скопирован! Отправьте его близким.",
                 ));
             }
         });
@@ -334,7 +418,7 @@ fn wire_banner_buttons(
         cb.forget();
     }
 
-    // 3. Report trap button (dispatches CustomEvent to content_loader.js)
+    // 5. Report trap button (dispatches CustomEvent to content_loader.js -> ML moderation)
     if let Some(btn) = shadow.get_element_by_id("shield-btn-report") {
         let doc_clone = document.clone();
         let primary_cat = verdict
@@ -342,11 +426,12 @@ fn wire_banner_buttons(
             .first()
             .map(|t| t.category)
             .unwrap_or(shared_types::ThreatCategory::HiddenSubscription);
+        let summary = verdict.cooling_off.banner_message_ru.clone();
         let status_el = shadow.get_element_by_id("shield-status");
         let cb = Closure::<dyn FnMut()>::new(move || {
             let detail = serde_json::json!({
                 "category": primary_cat,
-                "comment": "Пользователь сообщил о ловушке через баннер Щит-Антиловушка"
+                "comment": summary
             })
             .to_string();
             let init = CustomEventInit::new();
@@ -355,14 +440,16 @@ fn wire_banner_buttons(
                 let _ = doc_clone.dispatch_event(&ev);
             }
             if let Some(st) = &status_el {
-                st.set_text_content(Some("🚩 Жалоба отправлена в базу угроз. Спасибо!"));
+                st.set_text_content(Some(
+                    "🚩 Жалоба отправлена на автоматическую ML-модерацию. Спасибо!",
+                ));
             }
         });
         let _ = btn.add_event_listener_with_callback("click", cb.as_ref().unchecked_ref());
         cb.forget();
     }
 
-    // 4. Collapse / Expand banner
+    // 6. Collapse / Expand banner
     if let (Some(btn_collapse), Some(pill), Some(banner)) = (
         shadow.get_element_by_id("shield-btn-collapse"),
         shadow.get_element_by_id("shield-expand-pill"),
@@ -388,7 +475,8 @@ fn wire_banner_buttons(
                 let _ = b2.style().set_property("display", "block");
                 let _ = p2.style().set_property("display", "none");
             });
-            let _ = pill.add_event_listener_with_callback("click", expand_cb.as_ref().unchecked_ref());
+            let _ =
+                pill.add_event_listener_with_callback("click", expand_cb.as_ref().unchecked_ref());
             expand_cb.forget();
         }
     }
@@ -455,15 +543,29 @@ fn clear_active_timer(window: &Window) {
     });
 }
 
-fn speak_russian(window: &Window, text: &str) {
-    let Ok(synth) = window.speech_synthesis() else {
-        return;
-    };
-    synth.cancel();
-    if let Ok(utterance) = SpeechSynthesisUtterance::new_with_text(text) {
-        utterance.set_lang("ru-RU");
-        utterance.set_rate(0.95);
-        synth.speak(&utterance);
+fn speak_russian(window: &Window, document: &Document, text: &str, rate: f32) {
+    if let Ok(synth) = window.speech_synthesis() {
+        synth.cancel();
+        if let Ok(utterance) = SpeechSynthesisUtterance::new_with_text(text) {
+            utterance.set_lang("ru-RU");
+            utterance.set_rate(rate.clamp(0.6, 1.3));
+            synth.speak(&utterance);
+            // If browser has zero local voices installed, also request local backend TTS fallback
+            if synth.get_voices().length() == 0 {
+                dispatch_tts_fallback(document, text, rate);
+            }
+            return;
+        }
+    }
+    dispatch_tts_fallback(document, text, rate);
+}
+
+fn dispatch_tts_fallback(document: &Document, text: &str, rate: f32) {
+    let detail = serde_json::json!({ "text": text, "rate": rate }).to_string();
+    let init = CustomEventInit::new();
+    init.set_detail(&JsValue::from_str(&detail));
+    if let Ok(ev) = CustomEvent::new_with_event_init_dict("shield-speak-fallback", &init) {
+        let _ = document.dispatch_event(&ev);
     }
 }
 

@@ -1,7 +1,7 @@
 import { extApi, getSettings, saveSettings } from "./browser-api.js";
 
 async function getActiveTab() {
-  const tabs = await extApi.tabs.query({ active: true, currentWindow: true });
+  const tabs = await Promise.resolve(extApi.tabs.query({ active: true, currentWindow: true }));
   return tabs?.[0] ?? null;
 }
 
@@ -19,7 +19,7 @@ function renderState(state) {
   if (!state || !state.verdict) {
     card.className = "status-card safe";
     title.textContent = "Страница под защитой";
-    desc.textContent = "Откройте веб-страницу или нажмите «Проверить снова».";
+    desc.textContent = "Откройте веб-страницу или нажмите «Проверить».";
     return;
   }
 
@@ -63,8 +63,11 @@ async function init() {
   document.getElementById("opt-enabled").checked = settings.enabled;
   document.getElementById("opt-uncheck").checked = settings.auto_uncheck_addons;
   document.getElementById("opt-voice").checked = settings.voice_alerts_enabled;
+  document.getElementById("opt-large").checked = Boolean(settings.large_text_mode);
   document.getElementById("opt-backend").checked = settings.use_backend_api;
+  document.getElementById("opt-voice-rate").value = String(settings.voice_rate ?? 0.9);
   document.getElementById("opt-cooling").value = String(settings.cooling_off_seconds);
+  document.getElementById("opt-guardian").value = settings.guardian_channel_id ?? "";
   document.getElementById("opt-api-url").value = settings.backend_url;
 
   const tab = await getActiveTab();
@@ -87,9 +90,9 @@ async function init() {
           tabId: active.id,
         });
         renderState(res?.state ?? null);
-      }, 400);
+      }, 450);
     } catch {
-      document.getElementById("status-desc").textContent =
+      document.getElementById("action-note").textContent =
         "Нельзя сканировать системные страницы браузера.";
     }
   });
@@ -97,15 +100,39 @@ async function init() {
   document.getElementById("btn-report").addEventListener("click", async () => {
     const active = await getActiveTab();
     if (active?.id == null) return;
+    const category = document.getElementById("report-category").value;
+    const note = document.getElementById("action-note");
     try {
-      await extApi.tabs.sendMessage(active.id, {
+      const res = await extApi.tabs.sendMessage(active.id, {
         type: "TRIGGER_REPORT",
-        category: "hidden_subscription",
-        comment: "Жалоба на тёмный паттерн из меню расширения",
+        category,
+        comment: "Жалоба пользователя из расширения Щит-Антиловушка",
       });
-      document.getElementById("save-note").textContent = "🚩 Жалоба отправлена!";
+      if (res?.ok && res.ack?.message_ru) {
+        note.textContent = `🚩 ${res.ack.message_ru}`;
+      } else {
+        note.textContent = "🚩 Жалоба отправлена (если backend-api доступен).";
+      }
     } catch {
-      document.getElementById("save-note").textContent = "Откройте веб-сайт для отправки жалобы.";
+      note.textContent = "Откройте веб-сайт для отправки жалобы.";
+    }
+  });
+
+  document.getElementById("btn-test-guardian").addEventListener("click", async () => {
+    const note = document.getElementById("save-note");
+    const channelId = document.getElementById("opt-guardian").value.trim();
+    if (!channelId) {
+      note.textContent = "Введите Telegram Chat ID (получите его командой /start у бота).";
+      return;
+    }
+    const res = await extApi.runtime.sendMessage({
+      type: "TEST_GUARDIAN",
+      guardian_channel_id: channelId,
+    });
+    if (res?.ok && res.result?.message_ru) {
+      note.textContent = `🤖 ${res.result.message_ru}`;
+    } else {
+      note.textContent = "⚠️ Нет связи с backend-api для теста Telegram.";
     }
   });
 
@@ -118,11 +145,14 @@ async function init() {
       enabled: document.getElementById("opt-enabled").checked,
       auto_uncheck_addons: document.getElementById("opt-uncheck").checked,
       voice_alerts_enabled: document.getElementById("opt-voice").checked,
+      large_text_mode: document.getElementById("opt-large").checked,
       use_backend_api: document.getElementById("opt-backend").checked,
+      voice_rate: Number(document.getElementById("opt-voice-rate").value) || 0.9,
       cooling_off_seconds: cooling,
+      guardian_channel_id: document.getElementById("opt-guardian").value.trim(),
       backend_url: document.getElementById("opt-api-url").value.trim() || "http://127.0.0.1:8080",
     });
-    document.getElementById("save-note").textContent = "✅ Настройки сохранены";
+    document.getElementById("save-note").textContent = "✅ Настройки v0.2 сохранены";
   });
 }
 

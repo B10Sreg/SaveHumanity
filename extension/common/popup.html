@@ -11,8 +11,8 @@
     <header class="header">
       <img src="icons/icon32.png" alt="Щит" class="logo" />
       <div>
-        <h1>Щит-Антиловушка</h1>
-        <p class="subtitle">Защита от скрытых подписок и обмана</p>
+        <h1>Щит-Антиловушка v0.2</h1>
+        <p class="subtitle">Защита от скрытых подписок, займов и фишинга</p>
       </div>
     </header>
 
@@ -38,37 +38,71 @@
 
     <ul id="threat-list" class="threat-list"></ul>
 
-    <div class="actions">
-      <button id="btn-rescan" class="btn primary">🔄 Проверить снова</button>
-      <button id="btn-report" class="btn danger">🚩 Пожаловаться</button>
+    <div class="report-row">
+      <select id="report-category" aria-label="Тип ловушки">
+        <option value="hidden_subscription">Скрытая подписка</option>
+        <option value="microloan_trap">Агрегатор займов / страховка</option>
+        <option value="phishing_typosquatting">Фишинг / поддельный сайт</option>
+        <option value="manipulative_ui">Фейковые кнопки / таймер</option>
+      </select>
     </div>
 
+    <div class="actions">
+      <button id="btn-rescan" class="btn primary">🔄 Проверить</button>
+      <button id="btn-report" class="btn danger">🚩 Пожаловаться</button>
+    </div>
+    <div id="action-note" class="save-note"></div>
+
     <details class="settings">
-      <summary>⚙️ Настройки защиты</summary>
+      <summary>⚙️ Настройки, «Цифровой внук» и доступность</summary>
       <label class="toggle">
         <input type="checkbox" id="opt-enabled" />
         <span>Защита включена</span>
       </label>
       <label class="toggle">
         <input type="checkbox" id="opt-uncheck" />
-        <span>Снимать предвыбранные допуслуги</span>
+        <span>Автоматически снимать допуслуги</span>
       </label>
       <label class="toggle">
         <input type="checkbox" id="opt-voice" />
-        <span>Автоозвучка угроз (голосом)</span>
+        <span>Автоозвучка угроз (для слабовидящих)</span>
+      </label>
+      <label class="toggle">
+        <input type="checkbox" id="opt-large" />
+        <span>Режим супер-крупного шрифта (24px)</span>
       </label>
       <label class="toggle">
         <input type="checkbox" id="opt-backend" />
-        <span>Использовать ИИ-сервер (Candle ML)</span>
+        <span>ИИ-сервер (Candle ML + база угроз)</span>
       </label>
+
+      <div class="field">
+        <label for="opt-voice-rate">Скорость голосового помощника:</label>
+        <select id="opt-voice-rate">
+          <option value="0.75">0.75× Медленно и чётко</option>
+          <option value="0.9">0.9× Спокойно (рекомендуется)</option>
+          <option value="1.05">1.05× Обычно</option>
+        </select>
+      </div>
+
       <div class="field">
         <label for="opt-cooling">Период охлаждения (60–120 сек.):</label>
         <input type="number" id="opt-cooling" min="60" max="120" step="10" />
       </div>
+
+      <div class="field">
+        <label for="opt-guardian">🤖 «Цифровой внук» (Telegram Chat ID родственника):</label>
+        <div class="inline-row">
+          <input type="text" id="opt-guardian" placeholder="например: 123456789" />
+          <button type="button" id="btn-test-guardian" class="btn mini">Тест</button>
+        </div>
+      </div>
+
       <div class="field">
         <label for="opt-api-url">Адрес backend-api:</label>
         <input type="text" id="opt-api-url" placeholder="http://127.0.0.1:8080" />
       </div>
+
       <button id="btn-save" class="btn save">💾 Сохранить настройки</button>
       <div id="save-note" class="save-note"></div>
     </details>
