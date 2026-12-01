@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Щит-Антиловушка</title>
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <div class="popup">
+    <header class="header">
+      <img src="icons/icon32.png" alt="Щит" class="logo" />
+      <div>
+        <h1>Щит-Антиловушка</h1>
+        <p class="subtitle">Защита от скрытых подписок и обмана</p>
+      </div>
+    </header>
+
+    <section id="status-card" class="status-card safe">
+      <div class="status-title" id="status-title">Проверка страницы...</div>
+      <div class="status-desc" id="status-desc">Анализируем страницу в Rust WASM.</div>
+    </section>
+
+    <section class="metrics">
+      <div class="metric">
+        <span class="metric-label">Снято галочек</span>
+        <strong id="m-addons">0</strong>
+      </div>
+      <div class="metric">
+        <span class="metric-label">Скрыто ПДн</span>
+        <strong id="m-pii">0</strong>
+      </div>
+      <div class="metric">
+        <span class="metric-label">Угроз</span>
+        <strong id="m-threats">0</strong>
+      </div>
+    </section>
+
+    <ul id="threat-list" class="threat-list"></ul>
+
+    <div class="actions">
+      <button id="btn-rescan" class="btn primary">🔄 Проверить снова</button>
+      <button id="btn-report" class="btn danger">🚩 Пожаловаться</button>
+    </div>
+
+    <details class="settings">
+      <summary>⚙️ Настройки защиты</summary>
+      <label class="toggle">
+        <input type="checkbox" id="opt-enabled" />
+        <span>Защита включена</span>
+      </label>
+      <label class="toggle">
+        <input type="checkbox" id="opt-uncheck" />
+        <span>Снимать предвыбранные допуслуги</span>
+      </label>
+      <label class="toggle">
+        <input type="checkbox" id="opt-voice" />
+        <span>Автоозвучка угроз (голосом)</span>
+      </label>
+      <label class="toggle">
+        <input type="checkbox" id="opt-backend" />
+        <span>Использовать ИИ-сервер (Candle ML)</span>
+      </label>
+      <div class="field">
+        <label for="opt-cooling">Период охлаждения (60–120 сек.):</label>
+        <input type="number" id="opt-cooling" min="60" max="120" step="10" />
+      </div>
+      <div class="field">
+        <label for="opt-api-url">Адрес backend-api:</label>
+        <input type="text" id="opt-api-url" placeholder="http://127.0.0.1:8080" />
+      </div>
+      <button id="btn-save" class="btn save">💾 Сохранить настройки</button>
+      <div id="save-note" class="save-note"></div>
+    </details>
+  </div>
+  <script type="module" src="popup.js"></script>
+</body>
+</html>
