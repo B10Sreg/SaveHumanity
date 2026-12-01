@@ -1,0 +1,85 @@
+use std::net::SocketAddr;
+use std::sync::Arc;
+
+use anyhow::Context;
+use backend_api::cache::{InMemoryVerdictCache, RedisVerdictCache, VerdictCache};
+use backend_api::routes::{build_router, AppState};
+use backend_api::storage::{InMemoryStore, IncidentStore, PostgresStore};
+use backend_api::v2_hooks::LoggingGuardianNotifier;
+use backend_api::BaselineOfferClassifier;
+use security_checker::RegistrySecurityChecker;
+use tracing::{info, warn};
+use tracing_subscriber::EnvFilter;
+
+#[tokio::main]
+async fn main() -> anyhow::Result<()> {
+    tracing_subscriber::fmt()
+        .with_env_filter(
+            EnvFilter::try_from_default_env()
+                .unwrap_or_else(|_| EnvFilter::new("backend_api=info,tower_http=info")),
+        )
+        .init();
+
+    let bind_addr: SocketAddr = std::env::var("BIND_ADDR")
+        .unwrap_or_else(|_| "0.0.0.0:8080".to_string())
+        .parse()
+        .context("Invalid BIND_ADDR")?;
+
+    let store: Arc<dyn IncidentStore> = match std::env::var("DATABASE_URL") {
+        Ok(db_url) if !db_url.trim().is_empty() => {
+            match PostgresStore::connect_and_migrate(&db_url).await {
+                Ok(pg) => {
+                    info!("Connected to PostgreSQL and applied migrations");
+                    Arc::new(pg)
+                }
+                Err(err) => {
+                    warn!("PostgreSQL unavailable ({err}); falling back to in-memory store");
+                    Arc::new(InMemoryStore::new())
+                }
+            }
+        }
+        _ => {
+            info!("DATABASE_URL not set; starting with in-memory store");
+            Arc::new(InMemoryStore::new())
+        }
+    };
+
+    let cache: Arc<dyn VerdictCache> = match std::env::var("REDIS_URL") {
+        Ok(redis_url) if !redis_url.trim().is_empty() => {
+            match RedisVerdictCache::connect(&redis_url).await {
+                Ok(rc) => {
+                    info!("Connected to Redis verdict cache");
+                    Arc::new(rc)
+                }
+                Err(err) => {
+                    warn!("Redis unavailable ({err}); falling back to in-memory cache");
+                    Arc::new(InMemoryVerdictCache::new())
+                }
+            }
+        }
+        _ => {
+            info!("REDIS_URL not set; starting with in-memory cache");
+            Arc::new(InMemoryVerdictCache::new())
+        }
+    };
+
+    let classifier = BaselineOfferClassifier::new()
+        .map_err(|e| anyhow::anyhow!("Failed to initialize offer classifier: {e}"))?;
+
+    let state = AppState {
+        security_checker: Arc::new(RegistrySecurityChecker::new()),
+        offer_classifier: Arc::new(classifier),
+        store,
+        cache,
+        guardian_notifier: Arc::new(LoggingGuardianNotifier),
+    };
+
+    let app = build_router(state);
+    let listener = tokio::net::TcpListener::bind(bind_addr)
+        .await
+        .with_context(|| format!("Failed to bind {bind_addr}"))?;
+
+    info!("Shield Anti-Dark-Patterns API listening on http://{bind_addr}");
+    axum::serve(listener, app).await.context("Axum server error")?;
+    Ok(())
+}

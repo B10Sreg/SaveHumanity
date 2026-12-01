@@ -1,0 +1,14 @@
+[package]
+name = "security-checker"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+description = "Domain reputation, typosquatting (Levenshtein/PSL), and phishing heuristics for Shield Anti-Dark-Patterns"
+
+[dependencies]
+shared-types = { workspace = true }
+url = { workspace = true }
+psl = { workspace = true }
+strsim = { workspace = true }

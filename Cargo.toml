@@ -3,6 +3,8 @@ resolver = "2"
 members = [
     "crates/shared-types",
     "crates/extension-wasm",
+    "crates/security-checker",
+    "crates/backend-api",
 ]
 
 [workspace.package]
@@ -14,15 +16,32 @@ authors = ["B10Sreg <iam171181@gmail.com>"]
 
 [workspace.dependencies]
 shared-types = { path = "crates/shared-types" }
+security-checker = { path = "crates/security-checker" }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 thiserror = "2.0"
+anyhow = "1.0"
 async-trait = "0.1"
 regex = "1.11"
 aho-corasick = "1.1"
 wasm-bindgen = "0.2"
 serde-wasm-bindgen = "0.6"
 web-sys = "0.3"
+url = "2.5"
+psl = "2.1"
+strsim = "0.11"
+sha2 = "0.10"
+hex = "0.4"
+uuid = { version = "1.11", features = ["v4", "serde"] }
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+tokio = { version = "1", features = ["full"] }
+axum = "0.8"
+tower = "0.5"
+tower-http = { version = "0.6", features = ["cors", "trace"] }
+sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "tls-rustls", "postgres", "macros", "migrate", "chrono", "uuid"] }
+redis = { version = "0.27", features = ["tokio-comp", "connection-manager"] }
 
 [profile.release]
 lto = true
