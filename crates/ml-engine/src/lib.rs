@@ -1,5 +1,7 @@
+pub mod dataset;
 pub mod neural;
 pub mod rules;
+pub mod trainer;
 
 use std::path::Path;
 
@@ -9,8 +11,8 @@ use crate::neural::CandleNeuralLayer;
 use crate::rules::{index_to_category, FastRuleLayer};
 
 /// Two-stage 100% Pure Rust ML engine:
-/// 1. Fast layer: `aho-corasick` + `regex` for instant trigger matching and financial extraction.
-/// 2. Neural layer: HuggingFace `candle` (`BertModel` when `SHIELD_MODEL_DIR` is supplied, or built-in Candle MLP).
+/// 1. Fast layer: `aho-corasick` + `regex` + 24-dim lexical/financial feature extractor.
+/// 2. Neural layer: HuggingFace `candle` (`BertModel` via `SHIELD_MODEL_DIR` or AdamW-trained safetensors MLP).
 pub struct CandleOfferEngine {
     rules: FastRuleLayer,
     neural: CandleNeuralLayer,
@@ -38,39 +40,11 @@ impl OfferClassifier for CandleOfferEngine {
             });
         }
 
-        // Stage 1: Aho-Corasick + Regex financial extraction
+        // Stage 1: Aho-Corasick + Regex financial extraction + 24-dim feature vector
         let rule_out = self.rules.analyze(&combined);
 
-        let has_recurring = rule_out
-            .financial_terms
-            .as_ref()
-            .and_then(|f| f.recurring_amount_rub)
-            .map_or(0.0_f32, |_| 1.0);
-        let has_trial = rule_out
-            .financial_terms
-            .as_ref()
-            .and_then(|f| f.trial_amount_rub)
-            .map_or(0.0_f32, |_| 1.0);
-        let has_period = rule_out
-            .financial_terms
-            .as_ref()
-            .and_then(|f| f.period_days)
-            .map_or(0.0_f32, |_| 1.0);
-        let density = (combined.chars().count() as f32 / 1000.0).clamp(0.0, 1.0);
-
-        let features = [
-            rule_out.category_scores[0],
-            rule_out.category_scores[1],
-            rule_out.category_scores[2],
-            rule_out.category_scores[3],
-            has_recurring,
-            has_trial,
-            has_period,
-            density,
-        ];
-
         // Stage 2: Pure-Rust Candle neural inference
-        let probs = self.neural.predict_probs(&combined, features)?;
+        let probs = self.neural.predict_probs(&combined, rule_out.features)?;
 
         // probs[0] = Safe, probs[1..=4] = 4 threat classes
         let mut best_threat_idx = 0usize;
@@ -89,11 +63,10 @@ impl OfferClassifier for CandleOfferEngine {
             .copied()
             .fold(0.0_f32, f32::max);
 
-        // Blend neural probability with rule evidence while preventing false positives on safe text
-        let (category, risk_score) = if safe_prob > 0.65 && rule_peak < 0.35 {
-            (None, (1.0 - safe_prob).clamp(0.0, 0.20))
+        let (category, risk_score) = if safe_prob >= best_threat_prob && safe_prob >= 0.50 {
+            (None, (1.0 - safe_prob).clamp(0.0, 0.35))
         } else {
-            let combined_score = (0.65 * best_threat_prob + 0.35 * rule_peak).clamp(0.0, 0.99);
+            let combined_score = (0.72 * best_threat_prob + 0.28 * rule_peak).clamp(0.0, 0.99);
             (index_to_category(best_threat_idx), combined_score)
         };
 

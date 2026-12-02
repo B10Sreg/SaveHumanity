@@ -7,14 +7,17 @@ use shared_types::{ShieldError, ShieldResult};
 use tokenizers::Tokenizer;
 use tracing::{info, warn};
 
+use crate::rules::FEATURE_DIM;
+
 /// Number of output logits: [Safe, HiddenSubscription, MicroloanTrap, PhishingTyposquatting, ManipulativeUi].
 pub const NUM_CLASSES: usize = 5;
+pub const HIDDEN_1: usize = 32;
+pub const HIDDEN_2: usize = 16;
 
 /// Pure-Rust Candle neural inference engine.
 /// - If `SHIELD_MODEL_DIR` contains a HuggingFace BERT model (`config.json`, `tokenizer.json`,
 ///   `model.safetensors`), loads `BertModel` + classification head via `candle-transformers`.
-/// - Otherwise runs an embedded compact 2-layer Candle MLP over structured offer + lexical features
-///   so Pure-Rust neural tensor inference works out-of-the-box with zero external weights required.
+/// - Otherwise loads our Pure-Rust AdamW-trained 24 -> 32 -> 16 -> 5 Candle MLP from safetensors!
 pub enum CandleNeuralLayer {
     Bert {
         model: BertModel,
@@ -23,16 +26,18 @@ pub enum CandleNeuralLayer {
         device: Device,
         model_label: String,
     },
-    CompactMlp {
-        w1: Linear,
-        w2: Linear,
+    TrainedMlp {
+        fc1: Linear,
+        fc2: Linear,
+        fc3: Linear,
         device: Device,
+        model_label: String,
     },
 }
 
 impl CandleNeuralLayer {
-    /// Attempts to load a local BERT model from `model_dir` if provided; falls back cleanly
-    /// to the built-in Pure-Rust Candle MLP.
+    /// Attempts to load a local BERT model from `model_dir` if provided; otherwise loads
+    /// the Pure-Rust AdamW-trained `shield-mlp-v2.safetensors` model.
     pub fn load_or_default(model_dir: Option<&Path>) -> ShieldResult<Self> {
         let device = Device::Cpu;
         if let Some(dir) = model_dir {
@@ -43,13 +48,47 @@ impl CandleNeuralLayer {
                 }
                 Err(err) => {
                     warn!(
-                        "Could not load external BERT model from {} ({err}); using built-in Candle MLP",
+                        "Could not load external BERT model from {} ({err}); using trained Candle MLP",
                         dir.display()
                     );
                 }
             }
         }
-        Self::build_compact_mlp(device)
+        Self::load_trained_mlp(device)
+    }
+
+    /// Loads trained 24 -> 32 -> 16 -> 5 MLP weights from a safetensors byte slice.
+    pub fn from_mlp_safetensors_bytes(
+        bytes: Vec<u8>,
+        device: Device,
+        label: &str,
+    ) -> ShieldResult<Self> {
+        let vb = VarBuilder::from_buffered_safetensors(bytes, DType::F32, &device)
+            .map_err(|e| ShieldError::MlInference(format!("Load MLP safetensors: {e}")))?;
+
+        let fc1 = candle_nn::linear(FEATURE_DIM, HIDDEN_1, vb.pp("fc1"))
+            .map_err(|e| ShieldError::MlInference(format!("Load fc1: {e}")))?;
+        let fc2 = candle_nn::linear(HIDDEN_1, HIDDEN_2, vb.pp("fc2"))
+            .map_err(|e| ShieldError::MlInference(format!("Load fc2: {e}")))?;
+        let fc3 = candle_nn::linear(HIDDEN_2, NUM_CLASSES, vb.pp("fc3"))
+            .map_err(|e| ShieldError::MlInference(format!("Load fc3: {e}")))?;
+
+        Ok(Self::TrainedMlp {
+            fc1,
+            fc2,
+            fc3,
+            device,
+            model_label: label.to_string(),
+        })
+    }
+
+    fn load_trained_mlp(device: Device) -> ShieldResult<Self> {
+        static EMBEDDED_WEIGHTS: &[u8] = include_bytes!("../models/shield-mlp-v2.safetensors");
+        Self::from_mlp_safetensors_bytes(
+            EMBEDDED_WEIGHTS.to_vec(),
+            device,
+            "candle-trained-mlp-v2-safetensors",
+        )
     }
 
     fn try_load_bert(dir: &Path, device: &Device) -> ShieldResult<Self> {
@@ -98,82 +137,20 @@ impl CandleNeuralLayer {
         })
     }
 
-    /// Builds a calibrated 8 -> 12 -> 5 Pure-Rust Candle MLP on CPU.
-    /// Input feature vector (len 8):
-    /// [sub_rule, loan_rule, phish_rule, ui_rule, has_recurring_rub, has_trial_bait, has_period, text_density]
-    fn build_compact_mlp(device: Device) -> ShieldResult<Self> {
-        #[rustfmt::skip]
-        let w1_data: Vec<f32> = vec![
-            // 12 hidden units x 8 input features
-            // Units 0..2: Safe baseline detector (inhibited by threats)
-            -2.4, -2.4, -2.4, -2.0, -2.2, -1.2, -1.2,  0.1,
-            -2.0, -2.0, -2.2, -1.8, -1.8, -1.0, -1.0,  0.2,
-            // Units 2..4: Hidden subscription detectors
-             2.8,  0.2,  0.0,  0.1,  2.6,  1.8,  1.6,  0.1,
-             2.2,  0.3,  0.0,  0.2,  2.2,  1.4,  1.4,  0.1,
-            // Units 4..6: Microloan trap detectors
-             0.3,  3.2,  0.1,  0.1,  0.8,  0.2,  0.7,  0.1,
-             0.2,  2.8,  0.0,  0.2,  0.6,  0.1,  0.5,  0.1,
-            // Units 6..8: Phishing / fake social payout detectors
-             0.0,  0.2,  3.4,  0.3,  0.0,  0.0,  0.0,  0.2,
-             0.0,  0.1,  3.0,  0.4,  0.0,  0.0,  0.0,  0.1,
-            // Units 8..10: Manipulative UI / urgency detectors
-             0.1,  0.1,  0.3,  3.2,  0.1,  0.2,  0.0,  0.1,
-             0.1,  0.1,  0.2,  2.8,  0.0,  0.2,  0.0,  0.1,
-            // Units 10..12: Cross-threat interaction units
-             1.2,  1.2,  1.2,  1.0,  1.4,  0.8,  0.8,  0.2,
-             0.8,  1.4,  0.4,  0.8,  1.0,  0.6,  0.6,  0.1,
-        ];
-        let b1_data: Vec<f32> = vec![
-            1.4, 1.2, -0.5, -0.4, -0.5, -0.4, -0.5, -0.4, -0.5, -0.4, -0.8, -0.7,
-        ];
-
-        #[rustfmt::skip]
-        let w2_data: Vec<f32> = vec![
-            // 5 output classes x 12 hidden units
-            // 0: Safe
-             2.2,  1.8, -1.6, -1.2, -1.6, -1.2, -1.8, -1.4, -1.4, -1.2, -1.5, -1.2,
-            // 1: HiddenSubscription
-            -1.4, -1.2,  2.2,  1.8, -0.3, -0.2, -0.6, -0.5, -0.4, -0.3,  0.6,  0.3,
-            // 2: MicroloanTrap
-            -1.4, -1.2, -0.2, -0.2,  2.3,  1.9, -0.5, -0.4, -0.4, -0.3,  0.5,  0.7,
-            // 3: PhishingTyposquatting
-            -1.5, -1.2, -0.5, -0.4, -0.4, -0.3,  2.4,  2.0, -0.2, -0.2,  0.4,  0.2,
-            // 4: ManipulativeUi
-            -1.3, -1.0, -0.3, -0.2, -0.3, -0.2, -0.2, -0.2,  2.2,  1.9,  0.3,  0.3,
-        ];
-        let b2_data: Vec<f32> = vec![0.4, -0.3, -0.3, -0.3, -0.3];
-
-        let w1 = Linear::new(
-            Tensor::from_vec(w1_data, (12, 8), &device)
-                .map_err(|e| ShieldError::MlInference(e.to_string()))?,
-            Some(
-                Tensor::from_vec(b1_data, 12, &device)
-                    .map_err(|e| ShieldError::MlInference(e.to_string()))?,
-            ),
-        );
-        let w2 = Linear::new(
-            Tensor::from_vec(w2_data, (NUM_CLASSES, 12), &device)
-                .map_err(|e| ShieldError::MlInference(e.to_string()))?,
-            Some(
-                Tensor::from_vec(b2_data, NUM_CLASSES, &device)
-                    .map_err(|e| ShieldError::MlInference(e.to_string()))?,
-            ),
-        );
-
-        Ok(Self::CompactMlp { w1, w2, device })
-    }
-
     pub fn model_name(&self) -> &str {
         match self {
             Self::Bert { model_label, .. } => model_label,
-            Self::CompactMlp { .. } => "candle-compact-offer-mlp-v1",
+            Self::TrainedMlp { model_label, .. } => model_label,
         }
     }
 
     /// Runs Pure-Rust Candle tensor inference and returns softmax probabilities over 5 classes:
     /// `[Safe, HiddenSubscription, MicroloanTrap, PhishingTyposquatting, ManipulativeUi]`.
-    pub fn predict_probs(&self, text: &str, feature_vec: [f32; 8]) -> ShieldResult<[f32; NUM_CLASSES]> {
+    pub fn predict_probs(
+        &self,
+        text: &str,
+        feature_vec: [f32; FEATURE_DIM],
+    ) -> ShieldResult<[f32; NUM_CLASSES]> {
         match self {
             Self::Bert {
                 model,
@@ -202,7 +179,6 @@ impl CandleNeuralLayer {
                 let hidden = model
                     .forward(&token_ids, &token_type_ids, None)
                     .map_err(|e| ShieldError::MlInference(e.to_string()))?;
-                // CLS pooling: [batch=1, hidden_size]
                 let cls = hidden
                     .narrow(1, 0, 1)
                     .and_then(|t| t.squeeze(1))
@@ -221,15 +197,25 @@ impl CandleNeuralLayer {
                 }
                 Ok(out)
             }
-            Self::CompactMlp { w1, w2, device } => {
-                let input = Tensor::from_slice(&feature_vec, (1, 8), device)
+            Self::TrainedMlp {
+                fc1,
+                fc2,
+                fc3,
+                device,
+                ..
+            } => {
+                let input = Tensor::from_slice(&feature_vec, (1, FEATURE_DIM), device)
                     .map_err(|e| ShieldError::MlInference(e.to_string()))?;
-                let h = w1
+                let h1 = fc1
                     .forward(&input)
                     .and_then(|t| t.gelu())
                     .map_err(|e| ShieldError::MlInference(e.to_string()))?;
-                let logits = w2
-                    .forward(&h)
+                let h2 = fc2
+                    .forward(&h1)
+                    .and_then(|t| t.gelu())
+                    .map_err(|e| ShieldError::MlInference(e.to_string()))?;
+                let logits = fc3
+                    .forward(&h2)
                     .map_err(|e| ShieldError::MlInference(e.to_string()))?;
                 let probs = ops::softmax(&logits, 1)
                     .and_then(|t| t.squeeze(0))
