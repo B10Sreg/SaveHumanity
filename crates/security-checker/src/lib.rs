@@ -92,6 +92,15 @@ impl RegistrySecurityChecker {
             "mail.ru",
             "rbc.ru",
             "github.com",
+            "google.com",
+            "google.ru",
+            "wikipedia.org",
+            "ya.ru",
+            "duckduckgo.com",
+            "bing.com",
+            "youtube.com",
+            "habr.com",
+            "stackoverflow.com",
         ] {
             whitelist.insert(d.to_string());
         }
