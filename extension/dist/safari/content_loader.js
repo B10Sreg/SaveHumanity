@@ -5,24 +5,6 @@
   if (globalThis.__SHIELD_ANTIDARK_LOADED__) return;
   globalThis.__SHIELD_ANTIDARK_LOADED__ = true;
 
-  const TRUSTED_DOMAINS = [
-    "google.com",
-    "google.ru",
-    "wikipedia.org",
-    "yandex.ru",
-    "ya.ru",
-    "duckduckgo.com",
-    "bing.com",
-    "github.com",
-    "youtube.com",
-    "habr.com",
-    "stackoverflow.com",
-  ];
-  const host = (location.hostname || "").toLowerCase();
-  if (TRUSTED_DOMAINS.some((d) => host === d || host.endsWith("." + d))) {
-    return;
-  }
-
   const api = globalThis.browser ?? globalThis.chrome;
   const DEFAULT_SETTINGS = {
     enabled: true,

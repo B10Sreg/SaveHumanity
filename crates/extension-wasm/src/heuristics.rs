@@ -342,10 +342,13 @@ pub fn analyze_locally(
     // 1. Hidden recurring subscription detection
     let financial_terms = extract_financial_terms(&combined);
     let has_sub_triggers = m.subscription_ac.is_match(&lower_combined);
+    let has_any_amount = financial_terms
+        .as_ref()
+        .is_some_and(|ft| ft.recurring_amount_rub.is_some() || ft.trial_amount_rub.is_some());
     if financial_terms
         .as_ref()
         .is_some_and(FinancialTerms::has_hidden_charge)
-        || (has_sub_triggers && dom_signals.fine_print_blocks_count > 0)
+        || (has_sub_triggers && dom_signals.fine_print_blocks_count > 0 && has_any_amount)
     {
         let mut score: f32 = 0.68;
         if dom_signals.fine_print_blocks_count > 0 {
